@@ -384,7 +384,7 @@
     const sel = tdDay(), tp = td.typing, picked = tp ? tp.on : sel, soon = Core.addDays(now, 2), color = sel === now ? AMB : BLU;
     const v = Core.todoDays(Store.todo(), now, sel, sel < now ? sel : now, sel > soon ? sel : soon);
     const bar = t => {
-      if (t.rep) return `<div class="tdbar rep" style="--c:${color}"><span class="tdw">${esc(t.text)}</span><span class="tdr">↻</span></div>`;
+      if (t.coming) return `<div class="tdbar rep" style="--c:${color}"><span class="tdw">${esc(t.text)}</span><span class="tdr">↻</span></div>`;
       if (tp && tp.id === t.id) return typingBar();
       const f = td.fading.get(t.id), was = !t.done && t.on < now && sel === now ? `<span class="tdlate">${late(t.on, now)}</span>` : '';
       return `<div class="tdbar${f ? ' gone' : ''}" style="--c:${color}${f ? `;--d:${f - Date.now()}ms` : ''}">` +

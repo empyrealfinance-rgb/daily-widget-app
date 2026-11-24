@@ -485,10 +485,13 @@ var Core = (function () {
       r = l[i];
       on = m + '-' + pad(Math.min(r.day, daysInMonth(now)));
       if (on > now || (r.last && r.last >= m) || (r.stop && r.stop <= on)) continue;
-      out.push({ type: 'todoAdd', item: { id: r.id + '-' + m, text: r.text, on: on, t: '', rep: r.id } });
+      out.push(repeatTodo(r, on));
     }
     return out;
   }
+  // A rule's to-do for its day `on`: the change that adds it (also early: the widget ticks, changes or deletes one
+  // still to come, 2026-11-23)
+  function repeatTodo(r, on) { return { type: 'todoAdd', item: { id: r.id + '-' + on.slice(0, 7), text: r.text, on: on, t: '', rep: r.id } }; }
   function repeatMade(j, item) {
     var l = j.repeat || [], m = item.on.slice(0, 7);
     for (var i = 0; i < l.length; i++) if (l[i].id === item.rep && !(l[i].last >= m)) l[i].last = m;
@@ -521,7 +524,9 @@ var Core = (function () {
   // The to-dos as the desk widget and the app's to-do card show them (2026-11-02): for each day from first to last
   // with something, [how many, done, open] (today: with the open ones from earlier days; the monthly ones still to
   // come counted on their day), and the list of day sel: today's = todosShown up to today, another day's = all of
-  // its own, oldest written first; then the monthly ones to come on sel ({ id: the rule's, text, on, rep: true }).
+  // its own, oldest written first; then the monthly ones to come on sel ({ id: the one it will get, text, on, rep: the
+  // rule, coming: true }). A to-do already made from a rule has rep too, but no coming: it's an ordinary one (until
+  // 2026-11-23 both were told apart by rep alone, so a made one showed ↻ and couldn't be ticked).
   // allDone: today's list with all that were done today (the widget, on a click on today: 2026-11-02).
   function todoDays(j, now, sel, first, last, allDone) {
     var l = (j && j.items) || [], rep = (j && j.repeat) || [], days = {}, list = [], i, t, k, c, m, on, r;
@@ -540,7 +545,7 @@ var Core = (function () {
         on = m + '-' + pad(Math.min(r.day, daysInMonth(m + '-01')));
         if (on < first || on > last || on < now || (r.last && r.last >= m) || (r.stop && r.stop <= on)) continue;
         c = count(on); c[0]++; c[2]++;
-        if (on === sel) list.push({ id: r.id, text: r.text, on: on, rep: true });
+        if (on === sel) list.push({ id: r.id + '-' + m, text: r.text, on: on, rep: r.id, coming: true });
       }
     }
     return { days: days, list: list };
@@ -715,7 +720,7 @@ var Core = (function () {
     hint: hint, rows: rows, suppOf: suppOf, suppRows: suppRows, isSet: isSet, apply: apply, dayText: dayText,
     dayNotes: dayNotes, lastDose: lastDose, isConfigOp: isConfigOp, newItem: newItem, moveOp: moveOp, applyConfig: applyConfig,
     isTodoOp: isTodoOp, applyTodo: applyTodo, newTodo: newTodo, todosShown: todosShown, todoDays: todoDays, repeatsDue: repeatsDue,
-    repeatOf: repeatOf, stepsOf: stepsOf, HOME_STEPS: HOME_STEPS, realMinutes: realMinutes, stamp: stamp,
+    repeatTodo: repeatTodo, repeatOf: repeatOf, stepsOf: stepsOf, HOME_STEPS: HOME_STEPS, realMinutes: realMinutes, stamp: stamp,
     serializeTodo: serializeTodo, healthOps: healthOps, joinSpans: joinSpans, cardioMin: cardioMin, cardioTask: cardioTask,
     serialize: serialize, serializeConfig: serializeConfig, toB64: toB64, fromB64: fromB64, newId: newId
   };
