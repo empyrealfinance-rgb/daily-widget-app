@@ -120,7 +120,7 @@ var Core = (function () {
     if (task.kind === 'record') return !done ? 'open' : date < now && broken(task, data, date, config) ? 'flag' : 'done';
     if (done) return 'done';
     if (task.kind === 'cardio' && cardioMin(task, (dayOf(data, date) || {}).heart) == null) return date === now ? 'todo' : 'open';
-    if (before || task.kind === 'gym' || task.must === false) return date === now ? 'todo' : 'open';
+    if (before || task.kind === 'gym' || task.kind === 'week' || task.must === false) return date === now ? 'todo' : 'open';
     if (w[0] !== w[1]) {
       // A window of several days (24h fast, month end): done once anywhere in it is enough.
       if (doneBetween(task, data, w[0], w[1] < now ? w[1] : now)) return 'open';
@@ -144,6 +144,13 @@ var Core = (function () {
     return n;
   }
 
+  // Days done in a row up to today (or up to yesterday, while today is still open): a practice's "7/30" (streak: 30)
+  function streak(task, data, now) {
+    var d = isDone(task, data, now) ? now : addDays(now, -1), n = 0;
+    while (n < 3660 && isDone(task, data, d)) { n++; d = addDays(d, -1); }
+    return n;
+  }
+
   // cardio: the minutes that day at or above its bpm (Apple Health's heart rate, in steps of 10 bpm); null when
   // the day's heart rate is only a low and a high per hour (Mi Fitness): no minutes to count
   var HR_FROM = 80, HR_TO = 190;
@@ -162,7 +169,8 @@ var Core = (function () {
   // (every other week, till the next one), "18/30 min" (cardio today, once there's heart rate for today).
   function hint(task, data, now) {
     now = now || today();
-    if (task.kind === 'gym') return weekCount(task, data, now) + '/' + task.perWeek;
+    if (task.streak) return streak(task, data, now) + '/' + task.streak;
+    if (task.kind === 'gym' || task.kind === 'week') return weekCount(task, data, now) + '/' + task.perWeek;
     if (task.kind === 'cardio') {
       var hd = dayOf(data, now), cm = hd && cardioMin(task, hd.heart);
       return cm != null ? cm + '/' + (task.min || 30) + ' min' : hd && hd.heart && hd.heart.max ? 'top ' + hd.heart.max : '';
@@ -203,7 +211,7 @@ var Core = (function () {
       }
       a = cell(t, data, now, now, config);
       b = cell(t, data, tom, now, config);
-      out.push(rowOf(t, cells, { kind: t.kind, optional: t.must === false, hint: hint(t, data, now),
+      out.push(rowOf(t, cells, { kind: t.kind, goal: t.goal || '', optional: t.must === false, hint: hint(t, data, now),
         quiet: !(a === 'todo' || b === 'future' || b === 'done') }));
     }
     return out;
@@ -380,7 +388,9 @@ var Core = (function () {
   //   { type: 'add', list, item }                                          a new task or supplement
   //   { type: 'order', list, ids }                                         the list in this order
 
-  function isConfigOp(op) { return op.type === 'status' || op.type === 'rename' || op.type === 'add' || op.type === 'order' || op.type === 'progress' || op.type === 'gymHide' || op.type === 'cardHide'; }
+  //   { type: 'set', list, id, field, value }                             one field ('' or null: removed), the goals' aim etc.
+
+  function isConfigOp(op) { return op.type === 'status' || op.type === 'rename' || op.type === 'add' || op.type === 'order' || op.type === 'progress' || op.type === 'gymHide' || op.type === 'cardHide' || op.type === 'set'; }
 
   // Moving an item up (dir -1) or down (1) past the next one on screen (archived ones stay where they are)
   function moveOp(c, list, id, dir, date) {
@@ -407,7 +417,7 @@ var Core = (function () {
     var item = { id: id, name: name }, color = COLORS[0];
     for (i = 0; i < COLORS.length; i++) if (!used[COLORS[i]]) { color = COLORS[i]; break; }
     for (k in extra) if (extra.hasOwnProperty(k)) item[k] = extra[k];
-    item.color = color;
+    if (!item.color) item.color = color;            // (a goal's practice: its sphere's color)
     item.status = [[today(), 'active']];
     return { type: 'add', list: list, item: item };
   }
@@ -448,6 +458,11 @@ var Core = (function () {
     var item = find(c[op.list], op.id);
     if (!item) return c;
     if (op.type === 'rename') { if (op.name) item.name = op.name; return c; }
+    if (op.type === 'set') {
+      if (op.field === 'id' || op.field === 'status') return c;
+      if (op.value === '' || op.value === null || op.value === undefined) delete item[op.field]; else item[op.field] = op.value;
+      return c;
+    }
     if (op.type !== 'status') return c;
     var h = item.status || (item.status = []);
     while (h.length && h[h.length - 1][0] >= op.date) h.pop();
@@ -517,7 +532,7 @@ var Core = (function () {
   var DONE_SHOWN = 15;
   function todosShown(j, now, at) {
     var out = [], l = (j && j.items) || [], t = realMinutes(at || stamp());
-    for (var i = 0; i < l.length; i++) if (!l[i].done || t - realMinutes(l[i].done) < DONE_SHOWN) out.push(l[i]);
+    for (var i = 0; i < l.length; i++) if (!l[i].goal && (!l[i].done || t - realMinutes(l[i].done) < DONE_SHOWN)) out.push(l[i]);
     return out.sort(function (a, b) { var x = a.on + (a.t || ''), y = b.on + (b.t || ''); return x < y ? -1 : x > y ? 1 : 0; });
   }
 
@@ -529,7 +544,9 @@ var Core = (function () {
   // 2026-11-23 both were told apart by rep alone, so a made one showed ↻ and couldn't be ticked).
   // allDone: today's list with all that were done today (the widget, on a click on today: 2026-11-02).
   function todoDays(j, now, sel, first, last, allDone) {
-    var l = (j && j.items) || [], rep = (j && j.repeat) || [], days = {}, list = [], i, t, k, c, m, on, r;
+    var l = [], rep = (j && j.repeat) || [], days = {}, list = [], i, t, k, c, m, on, r;
+    for (i = 0; i < ((j && j.items) || []).length; i++) if (!j.items[i].goal) l.push(j.items[i]);     // a goal's steps: not to-dos
+    j = { items: l, repeat: rep };
     function count(d) { return days[d] || (days[d] = [0, 0, 0]); }
     for (i = 0; i < l.length; i++) {
       t = l[i]; k = !t.done && t.on < now ? now : t.on;
@@ -550,6 +567,46 @@ var Core = (function () {
     }
     return { days: days, list: list };
   }
+
+  // ---- Goals (2026-11-26, his ask: the next step in each main area always in sight). config.json:
+  //   spheres  [{ id, name, color, status }]                     the areas (finances, personal brand, health), in order
+  //   goals    [{ id, sphere, name, aim, why, review, status }]  aim: how he'll know he got there; why: what it's for;
+  //                                                               review: the day to look back at it (YYYY-MM-DD)
+  // A practice = a task with goal: <goal id> (kind daily, or week + perWeek: n times a week, never missed; streak: n =
+  // "7/30" days in a row). A step = a to-do with goal: <goal id> (todo.json items; not on the to-do list): something
+  // done in a day; ticked, the next one is typed. The widget and the app's goals card draw goalView.
+  function goalView(config, j, data, now) {
+    now = now || today();
+    var sph = (config && config.spheres) || [], goals = (config && config.goals) || [], tasks = (config && config.tasks) || [];
+    var items = (j && j.items) || [], t = realMinutes(stamp()), out = [], i, k, n, g, s, week = [], mon = monday(now);
+    for (i = 0; i < 7; i++) week.push(addDays(mon, i));
+    function byStamp(a, b) { var x = a.on + (a.t || ''), y = b.on + (b.t || ''); return x < y ? -1 : x > y ? 1 : 0; }
+    for (i = 0; i < sph.length; i++) {
+      s = sph[i];
+      if (statusOn(s, now) !== 'active') continue;
+      for (k = 0; k < goals.length; k++) {
+        g = goals[k];
+        if (g.sphere !== s.id || statusOn(g, now) !== 'active') continue;
+        var steps = [], recent = [], prac = [];
+        for (n = 0; n < items.length; n++) {
+          if (items[n].goal !== g.id) continue;
+          if (!items[n].done) steps.push(items[n]);
+          else if (t - realMinutes(items[n].done) < DONE_SHOWN) recent.push(items[n]);
+        }
+        for (n = 0; n < tasks.length; n++) {
+          var p = tasks[n], cells = [];
+          if (p.goal !== g.id || statusOn(p, now) !== 'active') continue;
+          for (var w = 0; w < 7; w++) cells.push(cell(p, data, week[w], now, config));
+          prac.push({ task: p, cells: cells, dates: week, hint: hint(p, data, now), done: isDone(p, data, now),
+            rest: isDone(p, data, now) || (p.kind === 'week' && weekCount(p, data, now) >= p.perWeek) });
+        }
+        out.push({ sphere: s, goal: g, color: s.color || '', steps: steps.sort(byStamp), recent: recent.sort(byStamp), practices: prac });
+      }
+    }
+    return out;
+  }
+  // A new step for a goal (a to-do of its own, for today)
+  function newStep(goal, text) { var op = newTodo(text, ''); op.item.goal = goal; return op; }
 
   function stamp(d) { d = d || new Date(); return ymd(d) + ' ' + hhmm(d); }
 
@@ -716,7 +773,8 @@ var Core = (function () {
   return {
     WEEKDAYS: WEEKDAYS, pad: pad, ymd: ymd, parse: parse, addDays: addDays, diffDays: diffDays, today: today,
     hhmm: hhmm, weekday: weekday, monday: monday, monthOf: monthOf, weeks: weeks, span: span, statusOn: statusOn, find: find,
-    dayOf: dayOf, entryOf: entryOf, isDone: isDone, windowOf: windowOf, cell: cell, weekCount: weekCount,
+    dayOf: dayOf, entryOf: entryOf, isDone: isDone, windowOf: windowOf, cell: cell, weekCount: weekCount, streak: streak,
+    goalView: goalView, newStep: newStep,
     hint: hint, rows: rows, suppOf: suppOf, suppRows: suppRows, isSet: isSet, apply: apply, dayText: dayText,
     dayNotes: dayNotes, lastDose: lastDose, isConfigOp: isConfigOp, newItem: newItem, moveOp: moveOp, applyConfig: applyConfig,
     isTodoOp: isTodoOp, applyTodo: applyTodo, newTodo: newTodo, todosShown: todosShown, todoDays: todoDays, repeatsDue: repeatsDue,

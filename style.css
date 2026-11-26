@@ -419,3 +419,34 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .stepper button { width: 42px; height: 52px; flex: none; border-radius: 0; font-size: 24px; background: var(--surface2); border: 1px solid var(--line); }
 .stepper input { flex: 1; min-width: 0; width: auto; text-align: center; font-size: 22px; padding: 8px 0; height: 52px; border-left: 0; border-right: 0; }
 .exc { margin: 8px 0 2px; background: var(--surface2); }
+
+/* goals (2026-11-26): the to-do card's look; a sphere's name in its color, each goal's aim and review day under its name,
+   its steps as bars (the first is the next one), its practices with the last weeks as boxes */
+.gtitle { display: flex; align-items: center; justify-content: space-between; }
+.gc .gedb { color: var(--faint); padding: 2px 4px; }
+.gsph { color: var(--c); font-size: 12px; letter-spacing: .5px; text-transform: uppercase; margin: 14px 0 4px; }
+.gsph:first-of-type { margin-top: 0; }
+.ggoal { margin-bottom: 10px; }
+.gname { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--dim); margin-bottom: 5px; }
+.gc .gplus { flex: none; color: var(--faint); font-size: 12px; padding: 2px 0 2px 8px; }
+@media (hover: hover) { .gc .gplus:hover, .gc .gedb:hover { color: var(--ink); } }
+.gmeta { color: var(--faint); font-size: 12px; margin-left: 8px; }
+.gc .tdbar.later .tdw { color: var(--dim); }
+.gc .tdnew.gnext { color: var(--dim); box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent); }
+.gc .tdnew.gnext b { font-weight: 400; color: var(--amb); }
+.gc .gprac { --cell: 14px; }
+.gc .gprac .tdw { display: flex; align-items: center; gap: 8px; cursor: default; }
+.ghint { color: var(--dim); }
+.gsqs { display: flex; gap: 8px; padding-right: 10px; }
+.gwk { display: flex; gap: 3px; }
+.gc .gprac .sq.s-todo { box-shadow: inset 0 0 0 1px var(--amb); }
+.gc .gprac.rest { opacity: .5; }
+@media (max-width: 499px) { .gmeta { display: block; margin: 2px 0 0; } .gc .gprac { --cell: 13px; } .gsqs { gap: 6px; } }
+#sheet .gesph { border-left: 3px solid var(--c); padding: 2px 0 8px 12px; margin: 10px 0 16px; }
+#sheet .gegoal { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+#sheet .geprac { margin: 8px 0 0 12px; padding-left: 10px; border-left: 1px solid var(--line); }
+.gerow { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.gerow label { flex: 1; min-width: 120px; }
+.gerow .btn { margin-bottom: 2px; }
+#sheet input[type=color] { padding: 2px; height: 42px; min-width: 60px; }
+#sheet select { font: inherit; font-size: 16px; color: var(--text); background: #141518; border: 1px solid var(--line); border-radius: 0; padding: 8px; width: 100%; }

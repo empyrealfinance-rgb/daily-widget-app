@@ -63,7 +63,7 @@
     const supps = Core.suppRows(cfg, data, dates, now);
     const health = healthRows(data, dates, now);
     const cards = {
-      todo: todoCard(now), screen: screenCard(data, now), today: todayCard(data, now), gym: gymCard(data, now),
+      todo: todoCard(now), goals: goalsCard(cfg, data, now), screen: screenCard(data, now), today: todayCard(data, now), gym: gymCard(data, now),
       health: health.length ? ledger('health', health, dates, L) : '', journal: journalCard(data, now),
       tasks: ledger('tasks', tasks, dates, L), supps: supps.length ? ledger('supps', supps, dates, L) : '',
     };
@@ -312,11 +312,13 @@
   // this device (prefs.pageOrder); a card added later goes to the end. Since 2026-11-08 (his ask, "that's it for now,
   // the rest can be archived"): to-do, gym, screen time, journal; today and health in the archive (config cardsHidden).
   // A new key, so the order dragged before (prefs.pageCards) doesn't keep the old one.
-  const CARDS = ['todo', 'gym', 'screen', 'journal', 'today', 'health'];
-  const CARD_NAMES = { todo: 'to-do', gym: 'gym', screen: 'screen time', journal: 'journal', today: 'today', health: 'health' };
+  const CARDS = ['todo', 'goals', 'gym', 'screen', 'journal', 'today', 'health'];
+  const CARD_NAMES = { todo: 'to-do', goals: 'goals', gym: 'gym', screen: 'screen time', journal: 'journal', today: 'today', health: 'health' };
+  // a card new since the order was dragged goes after the one before it in CARDS (goals: under the to-dos)
   function cardOrder() {
     const o = (prefs.pageOrder || []).filter(k => CARDS.includes(k));
-    return [...o, ...CARDS.filter(k => !o.includes(k))];
+    CARDS.forEach((k, i) => { if (!o.includes(k)) o.splice(i ? o.indexOf(CARDS[i - 1]) + 1 : 0, 0, k); });
+    return o;
   }
   let drag = null;
   main.addEventListener('pointerdown', ev => {
@@ -494,6 +496,80 @@
     }
     Store.change({ type: 'todoDone', id, done: t.done ? null : Core.stamp() });
   }
+  // ---- Goals (2026-11-26, his ask; the desk widget shows them under its to-dos): a sphere each (Финансы, Личный бренд,
+  // Здоровье), its goals: the aim and the day to look back, the open steps as bars (the first is the next one; its box
+  // ticks it; ticking a goal's last one opens "что дальше?" in place for the next), "+ step", and the practices with
+  // their last weeks as boxes (a box ticks, right-click / hold: its note, like any task's). "edit": spheres, goals,
+  // practices: names, aims, dates, colors, new ones, archive. Steps are to-dos with goal (Core.goalView).
+  const gl = { typing: null };        // the step being typed: { goal, id ('' = new), text }
+  function goalsCard(cfg, data, now) {
+    const v = Core.goalView(cfg, Store.todo(), data, now), nw = innerWidth < 500 ? 1 : 4;      // weeks of boxes: a phone this week only
+    const dates = Core.span(Core.addDays(Core.monday(now), -7 * (nw - 1)), Core.addDays(Core.monday(now), 6));
+    const head = `<div class="tdtitle gtitle"><span class="title grip">goals</span><button class="gedb" data-gedall>edit</button></div>`;
+    if (!v.length) return `<section class="card tdc gc" data-card="goals">${head}<p class="muted small">No goals yet: edit.</p></section>`;
+    let out = '', last = '';
+    for (const g of v) {
+      const c = g.color || AMB;
+      if (g.sphere.id !== last) { out += `<div class="gsph" style="--c:${c}">${esc(g.sphere.name)}</div>`; last = g.sphere.id; }
+      const meta = [g.goal.aim, g.goal.review ? 'review ' + pretty(g.goal.review) : ''].filter(Boolean).map(esc).join(' · ');
+      out += `<div class="ggoal"><div class="gname"><span>${esc(g.goal.name)}${meta ? `<span class="gmeta">${meta}</span>` : ''}</span>` +
+        `<button class="gplus" data-gnew="${g.goal.id}">+ step</button></div><div class="tdlist">`;
+      const typingHere = gl.typing && gl.typing.goal === g.goal.id;
+      for (const s of g.recent.filter(s => td.fading.has(s.id)).concat(g.steps)) {
+        if (typingHere && gl.typing.id === s.id) { out += stepTyping(c, g.goal); continue; }
+        const f = td.fading.get(s.id);
+        out += `<div class="tdbar${f ? ' gone' : ''}${s === g.steps[0] ? '' : ' later'}" style="--c:${c}${f ? `;--d:${f - Date.now()}ms` : ''}">` +
+          `<button class="tdw" data-gstep="${s.id}" data-todo="${s.id}">${esc(s.text)}</button>` +
+          `<button class="tdx" data-gtick="${s.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button></div>`;
+      }
+      if (typingHere && !gl.typing.id) out += stepTyping(c, g.goal);
+      else if (!g.steps.length && !g.practices.length)
+        out += `<button class="tdnew gnext" data-gnew="${g.goal.id}" style="--c:${c}">${esc(g.goal.name)} · <b>что дальше?</b></button>`;
+      for (const p of g.practices) {
+        const row = { id: p.task.id }, weeks = [];
+        for (let i = 0; i < dates.length; i += 7) weeks.push(dates.slice(i, i + 7));
+        const cells = weeks.map(w => `<span class="gwk">${w.map(d => {
+          const e = Core.entryOf(p.task, data, d);
+          return box(row, { date: d, state: Core.cell(p.task, data, d, now, cfg), note: (e && e.note) || '' }, 'tasks', c);
+        }).join('')}</span>`).join('');
+        out += `<div class="tdbar gprac${p.rest ? ' rest' : ''}" style="--c:${c}"><span class="tdw" title="${esc(p.task.how || '')}">${esc(p.task.name)}` +
+          `${p.hint ? `<span class="ghint">${esc(p.hint)}</span>` : ''}</span><span class="gsqs">${cells}</span></div>`;
+      }
+      out += '</div></div>';
+    }
+    return `<section class="card tdc gc" data-card="goals">${head}${out}</section>`;
+  }
+  function stepTyping(c, goal) {
+    return `<div class="tdbar typing" style="--c:${c}"><input class="gdi" value="${esc(gl.typing.text)}" ` +
+      `aria-label="${esc(goal.name)}: что дальше?" autocomplete="off" enterkeyhint="done"><span class="tdday">что дальше?</span></div>`;
+  }
+  function startStep(goal, id) {
+    const t = id ? (Store.todo().items || []).find(x => x.id === id) : null;
+    gl.typing = { goal, id: id || '', text: t ? t.text : '' };
+    render();
+    const f = main.querySelector('.gdi');
+    if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+  }
+  function endStep(save) {
+    const tp = gl.typing, f = main.querySelector('.gdi');
+    if (!tp) return;
+    gl.typing = null;
+    const text = f ? f.value.trim() : '';
+    quiet = true;
+    if (save && text && !tp.id) Store.change(Core.newStep(tp.goal, text));
+    else if (save && text && text !== tp.text) Store.change({ type: 'todoEdit', id: tp.id, text });
+    quiet = false;
+    render();
+  }
+  // A step's box: like a to-do's; the goal's last open one: "что дальше?" in place right away
+  function tickStep(id) {
+    const t = (Store.todo().items || []).find(x => x.id === id);
+    if (!t) return;
+    const ticking = !t.done && !td.fading.has(id);
+    tickTodo(id);
+    if (ticking && !(Store.todo().items || []).some(x => x.goal === t.goal && !x.done)) startStep(t.goal);
+  }
+
   // while typing, a day, ‹ › or ▦ keeps the field's focus (and the phone's keyboard up)
   main.addEventListener('pointerdown', ev => { if (td.typing && ev.target.closest('[data-tpick], [data-tmon], [data-tgrid]')) ev.preventDefault(); });
 
@@ -636,6 +712,7 @@
       ev.target.previousElementSibling.hidden = false;
     }
     if (ev.target.matches('.tdi')) endTodo(true);
+    if (ev.target.matches('.gdi')) endStep(true);
   });
   main.addEventListener('keydown', ev => {
     if (ev.target.matches('.dtext') && ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); ev.target.blur(); }
@@ -646,6 +723,10 @@
     if (ev.target.matches('.tdi') && (ev.key === 'Enter' || ev.key === 'Escape')) {
       ev.preventDefault();
       endTodo(ev.key === 'Enter');
+    }
+    if (ev.target.matches('.gdi') && (ev.key === 'Enter' || ev.key === 'Escape')) {
+      ev.preventDefault();
+      endStep(ev.key === 'Enter');
     }
   });
 
@@ -953,6 +1034,10 @@
     if (ds.tpick) return pickTodoDay(ds.tpick);
     if (ds.tmon) return stepMonth(+ds.tmon);
     if ('tgrid' in ds) { if (td.typing) { endTodo(true); td.open = true; } td.open = !td.open; td.month = null; return render(); }
+    if (ds.gtick) return tickStep(ds.gtick);
+    if (ds.gstep && !(ev.ctrlKey || ev.altKey || ev.metaKey)) { const t = (Store.todo().items || []).find(x => x.id === ds.gstep); return t && startStep(t.goal, t.id); }
+    if (ds.gnew) return startStep(ds.gnew);
+    if ('gedall' in ds) return openSheet(goalsView);
     if (ds.ttick) return tickTodo(ds.ttick);
     if (ds.tedit && !(ev.ctrlKey || ev.altKey || ev.metaKey)) return startTodo(null, ds.tedit);
     if ('tnew' in ds) return startTodo(tdDay());
@@ -1419,7 +1504,7 @@
       return { item: sp, cells, done: cells.filter(c => c === 'done').length, due: days.filter(d => Core.statusOn(sp, d) === 'active').length,
         archived: Core.statusOn(sp, now) !== 'active' };
     });
-    const items = Store.todo().items || [];
+    const items = (Store.todo().items || []).filter(t => !t.goal);        // (a goal's steps: under the goals)
     const todosDone = items.filter(t => t.done && t.done.slice(0, 10) >= per.a && t.done.slice(0, 10) <= per.b);
     const todosOpen = items.filter(t => !t.done && t.on <= per.b).sort((x, y) => (x.on < y.on ? -1 : x.on > y.on ? 1 : 0));
     const out = Object.assign({}, per, { all, days, tasks, supps, todosDone, todosOpen, screen: 0, pcDays: 0, clients: {}, sleepMin: 0, nights: 0, gym: 0, steps: 0, stepDays: 0, cardio: 0, heartDays: 0, notes: [], boxNotes: [] });
@@ -1503,6 +1588,20 @@
     if (st.todosOpen.length) { lines.push('', 'To-dos still open:'); for (const t of st.todosOpen) lines.push(`- since ${pretty(t.on)}: ${t.text}`); }
     if (st.notes.length) { lines.push('', 'Journal:'); for (const n of st.notes) lines.push(`- ${pretty(n.d)}${n.t ? ' ' + n.t : ''}: ${n.text}`); }
     if (st.boxNotes.length) { lines.push('', 'Notes on boxes:'); for (const n of st.boxNotes) lines.push(`- ${pretty(n.d)}, ${n.name}: ${n.text}`); }
+    // the goals (2026-11-26): what each is for, the steps done in the period and still open, the practices' days. For
+    // Claude's look at whether the steps really move each goal (he asks for it; nothing runs by itself)
+    const cfg = Store.config(), steps = Store.todo().items || [], now = Core.today();
+    const live = (cfg.goals || []).filter(g => Core.statusOn(g, now) === 'active');
+    if (live.length) {
+      lines.push('', 'Goals (sphere: goal, what it is for; the steps done in this period, the ones still open, the practices):');
+      for (const g of live) {
+        const sp = Core.find(cfg.spheres, g.sphere);
+        lines.push(`- ${sp ? sp.name + ': ' : ''}${g.name}${g.aim ? ' (aim: ' + g.aim + ')' : ''}${g.review ? ', review ' + pretty(g.review) : ''}${g.why ? '. For: ' + g.why : ''}`);
+        for (const t of steps.filter(t => t.goal === g.id && t.done && t.done.slice(0, 10) >= st.a && t.done.slice(0, 10) <= st.b)) lines.push(`  - done ${pretty(t.done.slice(0, 10))}: ${t.text}`);
+        for (const t of steps.filter(t => t.goal === g.id && !t.done)) lines.push(`  - open since ${pretty(t.on)}: ${t.text}`);
+        for (const r of st.tasks.filter(r => r.item.goal === g.id)) lines.push(`  - practice ${r.item.name}: done ${r.done} of ${st.days.length} days${r.item.how ? ' (' + r.item.how + ')' : ''}`);
+      }
+    }
     return lines.join('\n');
   }
 
@@ -1527,7 +1626,8 @@
   // ---- The archive: what's archived or paused, to bring back (2026-11-02: a button at the bottom of the page; it
   // was in the settings, "clumsy", "clutters space there")
 
-  const archivedItems = (cfg, now) => [...(cfg.tasks || []).map(t => ['tasks', t]), ...(cfg.supplements || []).map(t => ['supplements', t])]
+  const archivedItems = (cfg, now) => [...(cfg.tasks || []).map(t => ['tasks', t]), ...(cfg.supplements || []).map(t => ['supplements', t]),
+    ...(cfg.spheres || []).map(t => ['spheres', t]), ...(cfg.goals || []).map(t => ['goals', t])]
     .filter(([, t]) => { const x = Core.statusOn(t, now); return x && x !== 'active'; });
   const nArchived = cfg => archivedItems(cfg, Core.today()).length + (cfg.gymHidden || []).length + (cfg.cardsHidden || []).length;
   function archiveView() {
@@ -1544,7 +1644,7 @@
     const ch = Store.config().cardsHidden || [];
     const cards = ch.length ? '<h4>page cards</h4>' + ch.map(k => `<div class="arow"><span>${esc(CARD_NAMES[k] || k)}</span>` +
       `<button class="btn small" data-cshow="${esc(k)}">Bring back</button></div>`).join('') : '';
-    return sheetHead('archive') + (nArchived(Store.config()) ? part('tasks') + part('supplements') + gyms + cards : '<p class="muted">Nothing archived.</p>');
+    return sheetHead('archive') + (nArchived(Store.config()) ? part('spheres') + part('goals') + part('tasks') + part('supplements') + gyms + cards : '<p class="muted">Nothing archived.</p>');
   }
   function archiveClick(el) {
     if (el.dataset.gshow) Store.change({ type: 'gymHide', name: el.dataset.gshow, on: false });
@@ -1552,6 +1652,71 @@
     else if (el.dataset.r) Store.change({ type: 'status', list: el.dataset.r, id: el.dataset.id, date: Core.today(), status: 'active' });
     else return;
     if (nArchived(Store.config())) renderSheet(); else closeSheet();
+  }
+
+  // ---- Goals, edited (the goals card's "edit"): spheres (name, color), their goals (name, aim, why, the review day),
+  // the goals' practices (name, daily or n times a week, days in a row to reach, how). Saved field by field as it's
+  // left; + adds one with a stand-in name, ready to rename; archive takes a goal off with its practices (a sphere with
+  // its goals), the archive brings them back.
+  function goalsView() {
+    const cfg = Store.config(), now = Core.today(), act = l => (l || []).filter(x => Core.statusOn(x, now) === 'active');
+    const fld = (list, it, f, label, attrs = '') => `<label>${label}<input data-gl="${list}" data-gid="${it.id}" data-gf="${f}" value="${esc(it[f] ?? '')}"${attrs}></label>`;
+    const arch = (list, it) => `<button class="btn small" data-garch="${list}" data-id="${it.id}">archive</button>`;
+    let out = sheetHead('goals');
+    for (const s of act(cfg.spheres)) {
+      out += `<div class="gesph" style="--c:${s.color}"><div class="gerow">${fld('spheres', s, 'name', 'sphere')}` +
+        `<label>color<input type="color" data-gl="spheres" data-gid="${s.id}" data-gf="color" value="${esc(s.color || '#EFC26B')}"></label>${arch('spheres', s)}</div>`;
+      for (const g of act(cfg.goals).filter(g => g.sphere === s.id)) {
+        out += `<div class="gegoal"><div class="gerow">${fld('goals', g, 'name', 'goal')}${arch('goals', g)}</div>` +
+          fld('goals', g, 'aim', 'how I\'ll know I got there') + fld('goals', g, 'why', 'what it\'s for') +
+          fld('goals', g, 'review', 'look back at it on', ' type="date"');
+        for (const p of act(cfg.tasks).filter(t => t.goal === g.id)) {
+          out += `<div class="geprac"><div class="gerow">${fld('tasks', p, 'name', 'practice')}` +
+            `<label>how often<select data-gl="tasks" data-gid="${p.id}" data-gf="kind">` +
+            `<option value="daily"${p.kind === 'week' ? '' : ' selected'}>every day</option><option value="week"${p.kind === 'week' ? ' selected' : ''}>n times a week</option></select></label>` +
+            (p.kind === 'week' ? fld('tasks', p, 'perWeek', 'times', ' type="number" min="1" max="7"') : fld('tasks', p, 'streak', 'days in a row to reach', ' type="number" min="1"')) +
+            arch('tasks', p) + '</div>' + fld('tasks', p, 'how', 'how (shown on hover)') + '</div>';
+        }
+        out += `<div class="row"><button class="btn small" data-gaddp="${g.id}">+ practice</button></div></div>`;
+      }
+      out += `<div class="row"><button class="btn small" data-gaddg="${s.id}">+ goal</button></div></div>`;
+    }
+    return out + '<div class="row"><button class="btn small" data-gadds>+ sphere</button></div>' +
+      '<p class="muted small">Steps are added on the goals card (+ step) and on the desk widget. Archived ones come back from the archive.</p>';
+  }
+  function goalsClick(el) {
+    const cfg = Store.config(), ds = el.dataset, now = Core.today();
+    const archive = (list, id) => Store.change({ type: 'status', list, id, date: now, status: 'archived' });
+    if (ds.garch) {
+      archive(ds.garch, ds.id);
+      const goals = ds.garch === 'spheres' ? (cfg.goals || []).filter(g => g.sphere === ds.id).map(g => g.id) : ds.garch === 'goals' ? [ds.id] : [];
+      goals.forEach(g => { if (ds.garch === 'spheres') archive('goals', g); });
+      (cfg.tasks || []).filter(t => goals.includes(t.goal) && Core.statusOn(t, now) === 'active').forEach(t => archive('tasks', t.id));
+    } else if ('gadds' in ds) Store.change(Core.newItem(cfg, 'spheres', 'new sphere', {}));
+    else if (ds.gaddg) Store.change(Core.newItem(cfg, 'goals', 'new goal', { sphere: ds.gaddg }));
+    else if (ds.gaddp) {
+      const g = Core.find(cfg.goals, ds.gaddp), s = g && Core.find(cfg.spheres, g.sphere);
+      Store.change(Core.newItem(cfg, 'tasks', 'new practice', { kind: 'daily', goal: ds.gaddp, color: (s && s.color) || '' }));
+    } else return;
+    renderSheet();
+  }
+  // a field left: its value saved (a name: renamed; a number as a number; a sphere's color: its practices' too)
+  function goalsChange(el) {
+    const { gl: list, gid: id, gf: f } = el.dataset, cfg = Store.config(), item = Core.find(cfg[list], id);
+    if (!item) return;
+    let v = el.value.trim();
+    if (el.type === 'number') v = v === '' ? '' : Math.max(1, parseInt(v, 10) || 1);
+    if (String(item[f] ?? '') === String(v)) return;
+    if (f === 'name') { if (v) Store.change({ type: 'rename', list, id, name: v }); }
+    else Store.change({ type: 'set', list, id, field: f, value: v });
+    if (list === 'tasks' && f === 'kind') {
+      if (v === 'week' && !item.perWeek) Store.change({ type: 'set', list, id, field: 'perWeek', value: 3 });
+      renderSheet();
+    }
+    if (list === 'spheres' && f === 'color') {
+      const goals = (cfg.goals || []).filter(g => g.sphere === id).map(g => g.id);
+      (cfg.tasks || []).filter(t => goals.includes(t.goal)).forEach(t => Store.change({ type: 'set', list: 'tasks', id: t.id, field: 'color', value: v }));
+    }
   }
 
   // ---- Settings: token, this device, colors
@@ -1593,7 +1758,7 @@
     if ('close' in el.dataset) return closeSheet();
     if (sheetRender === gymView) gymClick(el); else if (sheetRender === analysisView) anaClick(el);
     else if (sheetRender === progressView) progClick(el); else if (sheetRender === archiveView) archiveClick(el);
-    else if (sheetRender === routinesView) routinesClick(el); else settingsClick(el);
+    else if (sheetRender === routinesView) routinesClick(el); else if (sheetRender === goalsView) goalsClick(el); else settingsClick(el);
   });
   sheetEl.addEventListener('input', ev => {
     const id = ev.target.id;
@@ -1605,6 +1770,7 @@
     if (id === 'gnote') Store.change({ type: 'gymNote', date: gym.date, text: ev.target.value.trim() });
     if (id === 'exnote') { const e = exOf(gym.date, gym.ex); if (e) Store.change({ type: 'gymEx', date: gym.date, name: gym.ex, sets: e.sets, note: ev.target.value.trim() }); }
     if (id === 'colors') { prefs.colors = ev.target.checked; savePrefs(); render(); }
+    if (ev.target.dataset.gl) goalsChange(ev.target);
   });
   sheetEl.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') return closeSheet();
