@@ -411,6 +411,10 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .chips.pkt { margin-top: 12px; }
 .pkt .chip { font-size: 14px; padding: 7px 14px; }
 .how { color: var(--text); margin: 0 0 6px; }
+/* the YouTube form search beside a how-to */
+.yt { display: inline-flex; vertical-align: middle; padding: 4px; margin: -4px 0; opacity: .85; }
+.yt:hover, .yt:active { opacity: 1; }
+.rtyt { margin: -2px 0 8px; }
 .sets { list-style: none; padding: 0; margin: 12px 0; }
 .sets li {
   display: flex; align-items: center; justify-content: space-between;

@@ -1192,6 +1192,11 @@
   const sesVol = (sets, reps) => (sets || []).reduce((n, t) => n + (!t ? 0 : reps ? (t[1] || 0) : t[0] > 0 ? t[0] * (t[1] || 0) : 0), 0);
   const fmtN = v => Math.round(v).toLocaleString('en-US');
   // holds (plank, dead hang: their how says reps = seconds) count seconds
+  // a YouTube search for the exercise's form, as a small logo button beside its how-to (his ask 2026-11-30: "so I
+  // can watch the form whenever I need it"); opens YouTube (the app on the phone) in its own tab
+  const ytForm = name => `<a class="yt" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name + ' form')}" target="_blank" rel="noopener" ` +
+    `aria-label="${esc(name)} form on YouTube" title="${esc(name)} form on YouTube"><svg viewBox="0 0 28 20" width="24" height="17" aria-hidden="true">` +
+    '<rect width="28" height="20" rx="5" fill="#b5352d"/><path d="M11.2 5.6v8.8l7.6-4.4z" fill="#e6e6e8"/></svg></a>';
   const unitOf = name => (/reps = seconds/.test((exInfo(name) || {}).how || '') ? ' s' : ' reps');
   // a smooth line through the points that never overshoots them (monotone cubic), so the peaks stay true
   function smoothPath(p) {
@@ -1411,7 +1416,7 @@
     const next = gym.next = gym.next || prefill(gym.ex, sets, prev), how = (exInfo(gym.ex) || {}).how;
     return `<div class="row"><button class="back" data-g="back" aria-label="Back">‹</button><h3 class="grow">${esc(gym.ex)}</h3>` +
       `<button class="chip" data-g="progress">progress</button><button class="x" data-close aria-label="Close">×</button></div>` +
-      (how ? `<p class="small how">${esc(how)}</p>` : '') +
+      `<p class="small how">${how ? esc(how) + ' ' : ''}${ytForm(gym.ex)}</p>` +
       `<p class="muted small">${prev ? `last time, ${rel(prev.date)}: ${esc(fmtSets(prev.sets))}${prev.note ? ' · ' + esc(prev.note) : ''}` : 'first time'}</p>` +
       `<div id="exchart">${exChart()}</div>` +
       `<ol class="sets">${sets.map((s, i) => `<li><span><span class="n">${i + 1}</span>${kgText(s[0])} × ${s[1] ?? '?'}</span>` +
@@ -1599,7 +1604,7 @@
       cur.ex.map(([name, dose]) => {
         const how = (exInfo(name) || {}).how;
         return `<button class="rtr" data-rx="${esc(name)}" style="--c:${cur.color}"><span>${esc(name)}</span><small>${esc(dose)}</small>` +
-          (rt.open === name && how ? `<em>${esc(how)}</em>` : '') + '</button>';
+          (rt.open === name && how ? `<em>${esc(how)}</em>` : '') + '</button>' + (rt.open === name ? `<div class="rtyt">${ytForm(name)}</div>` : '');
       }).join('');
   }
   function routinesClick(el) {
