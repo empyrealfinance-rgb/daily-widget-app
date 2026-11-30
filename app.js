@@ -1072,6 +1072,7 @@
     if (!sheetRender) return;
     sheetEl.innerHTML = `<div class="panel${sheetWide ? ' wide' : ''}">${sheetRender()}</div>`;
     sheetEl.classList.toggle('top', sheetRender === gymView && gym.picking && !gym.ex);     // picking an exercise: up top
+    if (sheetRender === gymView && gym.ex) initWheels();
   }
   function closeSheet() {
     sheetEl.classList.remove('show');
@@ -1117,6 +1118,7 @@
   // gym.json: the exercises, with other names to find them by (also), upper body, lower body or additional
   // (category), done with your body weight (body: its kg is what you weigh, so the next set keeps today's), a line on how (how)
   const exInfo = name => (Store.gym().exercises || []).find(e => e.name === name) || null;
+  const focusOf = name => (exInfo(name) || {}).focus || 99;
   const exFits = (name, q) => [name, ...((exInfo(name) || {}).also || [])].some(n => n.toLowerCase().includes(q));
   const gymDay = d => (Core.dayOf(Store.data(), d) || {}).gym || null;
   const exOf = (d, name) => ((gymDay(d) || {}).ex || []).find(e => e.name === name) || null;
@@ -1182,31 +1184,95 @@
         `<div class="chips">${PERIODS.map(([k]) => `<button class="chip${k === prog.period ? ' on' : ''}" data-pp="${k}">${k}</button>`).join('')}</div>` +
         (S.length ? progChart(E, S, pcolor(order, prog.ex)) + progRecords(E, S) : `<p class="muted">No ${esc(prog.ex)} in the last 3 months.</p>`));
   }
-  function progChart(E, S, c) {
-    const W = 488, H = 230, L = 34, R = 10, T = 12, B = 24;
-    const dots = S.flatMap(x => x[3].filter(t => (E.reps ? t[1] > 0 : t[0] > 0)).map(t => [x[0], E.reps ? t[1] : t[0], t[1] || 0]));
-    let lo = Math.min(...dots.map(p => p[1])), hi = Math.max(...dots.map(p => p[1]));
-    const r = hi - lo, step = r <= 12 ? 2 : r <= 30 ? 5 : r <= 80 ? 10 : r <= 200 ? 20 : 50;
-    lo = Math.floor(lo / step) * step; hi = Math.max(lo + step, Math.ceil(hi / step) * step);
-    const tm = d => Core.parse(d).getTime(), t0 = tm(S[0][0]), t1 = tm(S[S.length - 1][0]);
-    const X = d => (t1 === t0 ? (L + W - R) / 2 : L + (tm(d) - t0) / (t1 - t0) * (W - L - R)), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
-    let g = '';
+  // ---- The gym charts (his pick "C" of three drafts, 2026-11-30: "the most adequate for a training tracker"): the
+  // heaviest set of each session (most reps, for the ones without weight) as a gently rounded line over a fading
+  // area in the exercise's color, and under it the volume, a bar a session like a trading chart's: kg × reps of
+  // every set (reps, or seconds, for the ones without weight), with its 4-session average. "It's not always about
+  // the highest weight in one set, but also about the volume I've lifted that day."
+  const sesVol = (sets, reps) => (sets || []).reduce((n, t) => n + (!t ? 0 : reps ? (t[1] || 0) : t[0] > 0 ? t[0] * (t[1] || 0) : 0), 0);
+  const fmtN = v => Math.round(v).toLocaleString('en-US');
+  // holds (plank, dead hang: their how says reps = seconds) count seconds
+  const unitOf = name => (/reps = seconds/.test((exInfo(name) || {}).how || '') ? ' s' : ' reps');
+  // a smooth line through the points that never overshoots them (monotone cubic), so the peaks stay true
+  function smoothPath(p) {
+    if (p.length < 3) return 'M' + p.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' L');
+    const n = p.length, d = [], m = [];
+    for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / ((p[i + 1][0] - p[i][0]) || 1));
+    m[0] = d[0]; m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (!d[i]) { m[i] = m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+      if (s > 9) { const t = 3 / Math.sqrt(s); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+    }
+    let s = `M${p[0][0].toFixed(1)},${p[0][1].toFixed(1)}`;
+    for (let i = 0; i < n - 1; i++) {
+      const h = (p[i + 1][0] - p[i][0]) / 3;
+      s += ` C${(p[i][0] + h).toFixed(1)},${(p[i][1] + m[i] * h).toFixed(1)} ${(p[i + 1][0] - h).toFixed(1)},${(p[i + 1][1] - m[i + 1] * h).toFixed(1)} ${p[i + 1][0].toFixed(1)},${p[i + 1][1].toFixed(1)}`;
+    }
+    return s;
+  }
+  const niceStep = r => (r <= 12 ? 2 : r <= 30 ? 5 : r <= 80 ? 10 : r <= 200 ? 20 : 50);
+  // o: { W, H, L, R, T, PH (price pane), VH (volume pane), id, c (color), xs (x of each session), ys (its value),
+  //      vols, lo, hi, step, avg (color of the volume average line) } -> the svg's inside
+  function areaChart(o) {
+    const { W, L, R, T, PH, VH, c, xs, ys, vols, lo, hi, step } = o, VT = T + PH + 10;
+    const Y = v => T + (hi - v) / (hi - lo) * PH, maxV = Math.max(1, ...vols, o.vmax || 0), VY = v => VT + VH - v / maxV * VH;
+    const bw = Math.max(2, Math.min(9, (xs.length > 1 ? (xs[xs.length - 1] - xs[0]) / xs.length : 20) * 0.62));
+    let g = `<defs><linearGradient id="${o.id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".38"/>` +
+      `<stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>`;
     for (let v = lo; v <= hi; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="pg"/><text x="${L - 6}" y="${Y(v) + 4}" class="pt" text-anchor="end">${v}</text>`;
+    g += `<line x1="${L}" x2="${W - R}" y1="${VT + VH}" y2="${VT + VH}" class="pg"/><text x="${L - 6}" y="${VT + 9}" class="pt" text-anchor="end">vol</text>`;
+    vols.forEach((v, i) => { if (v > 0) g += `<rect x="${(xs[i] - bw / 2).toFixed(1)}" width="${bw.toFixed(1)}" y="${VY(v).toFixed(1)}" height="${(VT + VH - VY(v)).toFixed(1)}" fill="${c}" opacity=".42"/>`; });
+    if (vols.length > 1) {
+      const ma = vols.map((_, i) => { const w = vols.slice(Math.max(0, i - 3), i + 1); return w.reduce((a, b) => a + b, 0) / w.length; });
+      g += `<path d="${smoothPath(ma.map((v, i) => [xs[i], VY(v)]))}" fill="none" stroke="${o.avg}" stroke-width="1.3" opacity=".85"/>`;
+    }
+    if (xs.length) {
+      const pts = xs.map((x, i) => [x, Y(ys[i])]), line = smoothPath(pts);
+      g += `<path d="${line} L${xs[xs.length - 1].toFixed(1)},${T + PH} L${xs[0].toFixed(1)},${T + PH} Z" fill="url(#${o.id})"/>` +
+        `<path d="${line}" fill="none" stroke="${c}" stroke-width="1.9" stroke-linejoin="round"/>`;
+    }
+    return { g, Y, VY, bw, VT };
+  }
+  function scaleOf(vs) {
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    const step = niceStep(hi - lo);
+    lo = Math.floor(lo / step) * step; hi = Math.max(lo + step, Math.ceil(hi / step) * step);
+    return { lo: Math.max(0, lo), hi, step };
+  }
+
+  function progChart(E, S, c) {
+    const W = 488, H = 290, L = 40, R = 10, T = 12, PH = 180, VH = 52;
+    const tm = d => Core.parse(d).getTime(), t0 = tm(S[0][0]), t1 = tm(S[S.length - 1][0]);
+    const X = d => (t1 === t0 ? (L + W - R) / 2 : L + 8 + (tm(d) - t0) / (t1 - t0) * (W - L - R - 16));
+    const vols = S.map(x => sesVol(x[3], E.reps)), ru = unitOf(prog.ex);
+    const sc = scaleOf(S.map(x => x[1]));
+    const ch = areaChart({ W, L, R, T, PH, VH, id: 'gfp', c, xs: S.map(x => X(x[0])), ys: S.map(x => x[1]), vols, ...sc, avg: c === '#EFC26B' ? '#c9cbd0' : '#EFC26B' });
+    let g = ch.g;
     // under it: the months, or for a short span the Mondays
     const long = (t1 - t0) / 864e5 > 50;
     for (let d = S[0][0]; d <= S[S.length - 1][0]; d = Core.addDays(d, 1)) {
-      if (long ? d.slice(8) === '01' : Core.weekday(d) === 1) g += `<text x="${X(d)}" y="${H - 6}" class="pt" text-anchor="middle">${long ? MONTHS[+d.slice(5, 7) - 1] : dm(d)}</text>`;
+      if (long ? d.slice(8) === '01' : Core.weekday(d) === 1) g += `<text x="${X(d)}" y="${H - 4}" class="pt" text-anchor="middle">${long ? MONTHS[+d.slice(5, 7) - 1] : dm(d)}</text>`;
     }
-    for (const p of dots) g += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${(1.6 + Math.min(p[2], 20) / 6).toFixed(1)}" fill="${c}" opacity=".22"/>`;
-    g += `<polyline fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round" points="${S.map(x => X(x[0]).toFixed(1) + ',' + Y(x[1]).toFixed(1)).join(' ')}"/>`;
+    // each session a dot (its sets and the kg lifted on hover), a ring = better than ever before
     let best = Math.max(-1, ...E.s.filter(x => x[0] < S[0][0]).map(x => x[1]));
-    for (const x of S) {
+    S.forEach((x, i) => {
       const ring = best >= 0 && x[1] > best;
       best = Math.max(best, x[1]);
-      g += `<circle cx="${X(x[0])}" cy="${Y(x[1])}" r="2.6" fill="${c}"><title>${dm(x[0])}: ${E.reps ? x[1] + ' reps' : n1(x[1]) + ' kg × ' + x[2]}</title></circle>` +
-        (ring ? `<circle cx="${X(x[0])}" cy="${Y(x[1])}" r="5.5" fill="none" stroke="${c}" stroke-width="1.2"/>` : '');
-    }
-    return `<svg class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(prog.ex)}: the heaviest set of each session">${g}</svg>`;
+      g += `<g><title>${dm(x[0])}: ${esc(fmtSets(x[3]))} · ${fmtN(vols[i])}${E.reps ? ru : ' kg lifted'}</title>` +
+        `<circle cx="${X(x[0])}" cy="${ch.Y(x[1])}" r="2.4" fill="${c}"/>` +
+        (ring ? `<circle cx="${X(x[0])}" cy="${ch.Y(x[1])}" r="5.5" fill="none" stroke="${c}" stroke-width="1.2"/>` : '') +
+        `<rect x="${X(x[0]) - 6}" y="${T}" width="12" height="${ch.VT + VH - T}" fill="transparent"/></g>`;
+    });
+    // the ticker: the last session against the one about 30 days before it, and the volume
+    const z = S[S.length - 1], ago = Core.addDays(z[0], -30), before = E.s.filter(x => x[0] <= ago).pop();
+    const u = E.reps ? ru : ' kg', diff = before ? z[1] - before[1] : null;
+    const avg4 = vols.slice(-4).reduce((a, b) => a + b, 0) / Math.min(4, vols.length);
+    const tick = `<div class="ptick"><span class="px">${E.reps ? z[1] : n1(z[1])}${u}</span>` +
+      (diff == null ? '' : `<span class="ch ${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${n1(Math.abs(diff))}${before[1] ? ` (${(Math.abs(diff) / before[1] * 100).toFixed(1)}%)` : ''} in 30 days</span>`) +
+      `<span class="sub">${E.reps ? (ru === ' s' ? 'longest' : 'most reps') : 'heaviest set'} · last session ${fmtN(vols[vols.length - 1])}${E.reps ? ru : ' kg lifted'}, the last 4 ${fmtN(avg4)} on average</span></div>`;
+    return tick + `<svg class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(prog.ex)}: the heaviest set of each session and the volume">${g}</svg>`;
   }
   function progRecords(E, S) {
     const z = S[S.length - 1], a = S[0], set = x => (E.reps ? `${x[1]} reps` : `${n1(x[1])} kg × ${x[2]}`);
@@ -1261,8 +1327,12 @@
 
   // Picking one: the sheet sits at the top of the screen, so the keyboard never covers the list; the search, then
   // the exercises as buttons, just names, the latest first, under tabs: gym.json's categories (upper body, lower
-  // body, additional), the last one picked kept on this device (prefs.gymTab). A search looks in all of them, under
-  // their names; exercises only in the history (an old gym's machines) show when the search finds them, last.
+  // body; additional and joints were folded into them 2026-11-30), the last one picked kept on this device
+  // (prefs.gymTab). A search looks in all of them, under their names; exercises only in the history (an old gym's
+  // machines) show when the search finds them, last. The ones to pay attention to (gym.json focus: 1, 2, 3...; his
+  // ask 2026-11-30, pull-ups, lat pulldown, low row: "I neglected the pullups") come first in that order, and light
+  // up with the days since the last time once a week has gone by without them.
+  const FOCUS_DAYS = 7;
   function pickerView() {
     return `<div class="row"><button class="back" data-g="back" aria-label="Back">‹</button>` +
       `<input id="search" aria-label="Find or add an exercise" autocomplete="off" autocapitalize="off" value="${esc(gym.search)}"></div>` +
@@ -1275,11 +1345,21 @@
     const hidden = Store.config().gymHidden || [];
     const names = [...new Set([...cat.map(e => e.name), ...(q ? Object.keys(hist) : [])])]
       .filter(n => (!q || exFits(n, q)) && !hidden.includes(n))
-      .sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
+      .sort((a, b) => (focusOf(a) - focusOf(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
     const today = n => (hist[n] || []).some(x => x.date === gym.date);
+    // a focus exercise not done in the last week (before the gym day being filled in): lit, with how long it's been
+    const due = n => {
+      if (focusOf(n) === 99 || today(n)) return '';
+      const l = (hist[n] || []).filter(x => x.date < gym.date).pop();
+      const days = l ? Core.diffDays(l.date, gym.date) : null;
+      return days === null ? 'not yet' : days >= FOCUS_DAYS ? `${days} d` : '';
+    };
     // editing (the "edit" chip): × on each, a tap takes it off the lists (the archive brings it back)
-    const btn = n => gym.editing ? `<button class="pk hide" data-ghide="${esc(n)}">${esc(n)} ×</button>` :
-      `<button class="pk${today(n) ? ' done' : ''}" data-pick="${esc(n)}">${esc(n)}</button>`;
+    const btn = n => {
+      if (gym.editing) return `<button class="pk hide" data-ghide="${esc(n)}">${esc(n)} ×</button>`;
+      const d = due(n);
+      return `<button class="pk${today(n) ? ' done' : ''}${focusOf(n) < 99 ? ' focus' : ''}${d ? ' due' : ''}" data-pick="${esc(n)}">${esc(n)}${d ? `<small>${d}</small>` : ''}</button>`;
+    };
     const tabs = Store.gym().categories || [];
     const catOf = n => { const c = (exInfo(n) || {}).category; return tabs.includes(c) ? c : ''; };
     const section = (c, head) => {
@@ -1320,7 +1400,7 @@
 
   function exerciseView() {
     const e = exOf(gym.date, gym.ex), sets = (e && e.sets) || [], prev = previous(gym.ex, gym.date);
-    const next = gym.next || prefill(gym.ex, sets, prev), how = (exInfo(gym.ex) || {}).how;
+    const next = gym.next = gym.next || prefill(gym.ex, sets, prev), how = (exInfo(gym.ex) || {}).how;
     return `<div class="row"><button class="back" data-g="back" aria-label="Back">‹</button><h3 class="grow">${esc(gym.ex)}</h3>` +
       `<button class="chip" data-g="progress">progress</button><button class="x" data-close aria-label="Close">×</button></div>` +
       (how ? `<p class="small how">${esc(how)}</p>` : '') +
@@ -1328,20 +1408,16 @@
       `<div id="exchart">${exChart()}</div>` +
       `<ol class="sets">${sets.map((s, i) => `<li><span><span class="n">${i + 1}</span>${kgText(s[0])} × ${s[1] ?? '?'}</span>` +
         `<button class="del${gym.armed === i ? ' armed' : ''}" data-del="${i}">${gym.armed === i ? 'delete?' : '✕'}</button></li>`).join('')}</ol>` +
-      `<div class="steppers">
-        <div class="stepper"><span class="lbl">kg<button class="bwb" data-bw aria-label="Bodyweight">BW</button></span><div class="ctl"><button data-step="kg,-1">−</button>` +
-        `<input id="kg" inputmode="decimal" value="${kgText(next[0])}"><button data-step="kg,1">+</button></div></div>
-        <div class="stepper"><span class="lbl">reps</span><div class="ctl"><button data-step="reps,-1">−</button>` +
-        `<input id="reps" inputmode="numeric" value="${next[1] ?? ''}"><button data-step="reps,1">+</button></div></div>
-      </div>` +
+      `<div class="wheels">${wheel('kg', kgList(gym.ex, next[0]), next[0])}${wheel('reps', repsList(next[1]), next[1])}</div>` +
       `<button class="btn wide primary big" data-g="addset">Add set ${sets.length + 1}</button>` +
       (sets.length ? `<label>note<input id="exnote" value="${esc(e.note)}"></label>` : '');
   }
 
-  // While putting the sets in (his pick G1, 2026-11-08: "see visually where the thing lands as I'm doing it"): the
-  // heaviest set of each session in the last 3 months as a line (most reps, for the ones done without weight), the
-  // best ever dashed, today's sets as amber dots on the right (bigger = more reps), and the set on the steppers as a
-  // dotted ring that moves with them; "new best" when it would beat the best
+  // While putting the sets in (his pick G1, 2026-11-08: "see visually where the thing lands as I'm doing it"; drawn
+  // as the area chart since 2026-11-30): the heaviest set of each session in the last 3 months, the best ever
+  // dashed, today's sets as amber dots on the right (bigger = more reps) and the set on the wheels as a dotted ring
+  // that moves with them, "new best" when it would beat the best; under it each session's volume, today's in amber
+  // with the set on the wheels added as a dotted outline, so you see the day's volume grow
   function exChart() {
     const all = progressData(), E = all[gym.ex], reps = E ? E.reps : !!(exInfo(gym.ex) || {}).body;
     const past = E ? E.s.filter(x => x[0] < gym.date) : [], S = past.filter(x => x[0] > Core.addDays(gym.date, -91));
@@ -1350,46 +1426,115 @@
     const ghost = val(next) > 0 ? next : null;
     if (!S.length && !todays.length && !ghost) return '';
     const best = past.length ? Math.max(...past.map(x => x[1])) : null;
-    const W = 340, H = 140, L = 30, R = 10, T = 14, B = 18, c = pcolor(progOrder(all).order, gym.ex), AMB = '#EFC26B';
-    const vs = [...S.map(x => x[1]), ...todays.map(val), ...(ghost ? [val(ghost)] : []), ...(best != null ? [best] : [])];
-    let lo = Math.min(...vs), hi = Math.max(...vs);
-    const r0 = hi - lo, stp = r0 <= 12 ? 2 : r0 <= 30 ? 5 : r0 <= 80 ? 10 : r0 <= 200 ? 20 : 50;
-    lo = Math.floor(lo / stp) * stp; hi = Math.max(lo + stp, Math.ceil(hi / stp) * stp);
-    const n = S.length + 1, X = i => (n === 1 ? W - R - 12 : L + 8 + i * (W - L - R - 20) / (n - 1)), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
-    const rad = t => 2.4 + Math.min(t[1] || 0, 20) / 5;
-    let g = '';
-    for (let v = lo; v <= hi; v += stp) g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="pg"/><text x="${L - 6}" y="${Y(v) + 4}" class="pt" text-anchor="end">${v}</text>`;
-    if (best != null) g += `<line x1="${L}" x2="${W - R}" y1="${Y(best)}" y2="${Y(best)}" stroke="${c}" stroke-dasharray="4 4" stroke-width="1" opacity=".6"/>` +
-      `<text x="${L + 4}" y="${Y(best) - 4}" class="pt" style="fill:${c}">best ${reps ? best : n1(best)}</text>`;
-    if (S.length > 1) g += `<polyline fill="none" stroke="${c}" stroke-width="1.8" stroke-linejoin="round" points="${S.map((x, i) => X(i).toFixed(1) + ',' + Y(x[1]).toFixed(1)).join(' ')}"/>`;
-    S.forEach((x, i) => { g += `<circle cx="${X(i)}" cy="${Y(x[1])}" r="2.4" fill="${c}"/>`; });
-    const x1 = X(n - 1);
-    for (const t of todays) g += `<circle cx="${x1}" cy="${Y(val(t))}" r="${rad(t)}" fill="${AMB}" opacity=".85"/>`;
+    const W = 340, H = 176, L = 32, R = 10, T = 14, PH = 104, VH = 30, c = pcolor(progOrder(all).order, gym.ex), AMB = '#EFC26B';
+    const sc = scaleOf([...S.map(x => x[1]), ...todays.map(val), ...(ghost ? [val(ghost)] : []), ...(best != null ? [best] : [])]);
+    const n = S.length + 1, X = i => (n === 1 ? W - R - 12 : L + 8 + i * (W - L - R - 20) / (n - 1));
+    const vols = S.map(x => sesVol(x[3], reps)), vToday = sesVol(sets, reps), vGhost = ghost ? sesVol([ghost], reps) : 0;
+    const ch = areaChart({ W, L, R, T, PH, VH, id: 'gfe', c, xs: S.map((_, i) => X(i)), ys: S.map(x => x[1]), vols, vmax: vToday + vGhost, ...sc, avg: '#c9cbd0' });
+    let g = ch.g;
+    if (best != null) g += `<line x1="${L}" x2="${W - R}" y1="${ch.Y(best)}" y2="${ch.Y(best)}" stroke="${c}" stroke-dasharray="4 4" stroke-width="1" opacity=".6"/>` +
+      `<text x="${L + 4}" y="${ch.Y(best) - 4}" class="pt" style="fill:${c}">best ${reps ? best : n1(best)}</text>`;
+    S.forEach((x, i) => { g += `<circle cx="${X(i)}" cy="${ch.Y(x[1])}" r="2.2" fill="${c}"/>`; });
+    const x1 = X(n - 1), rad = t => 2.4 + Math.min(t[1] || 0, 20) / 5, base = ch.VT + VH;
+    if (vToday > 0) g += `<rect x="${(x1 - ch.bw / 2).toFixed(1)}" width="${ch.bw.toFixed(1)}" y="${ch.VY(vToday).toFixed(1)}" height="${(base - ch.VY(vToday)).toFixed(1)}" fill="${AMB}" opacity=".85"/>`;
+    if (vGhost > 0) g += `<rect x="${(x1 - ch.bw / 2).toFixed(1)}" width="${ch.bw.toFixed(1)}" y="${ch.VY(vToday + vGhost).toFixed(1)}" height="${(ch.VY(vToday) - ch.VY(vToday + vGhost)).toFixed(1)}" fill="none" stroke="${AMB}" stroke-width="1" stroke-dasharray="2 2"/>`;
+    for (const t of todays) g += `<circle cx="${x1}" cy="${ch.Y(val(t))}" r="${rad(t)}" fill="${AMB}" opacity=".85"/>`;
     if (ghost) {
-      g += `<circle cx="${x1}" cy="${Y(val(ghost))}" r="${rad(ghost)}" fill="none" stroke="${AMB}" stroke-width="1.5" stroke-dasharray="2 2"/>`;
-      if (best != null && val(ghost) > best) g += `<text x="${x1 - rad(ghost) - 5}" y="${Y(val(ghost)) + 4}" class="pt" text-anchor="end" style="fill:${AMB}">new best</text>`;
+      g += `<circle cx="${x1}" cy="${ch.Y(val(ghost))}" r="${rad(ghost)}" fill="none" stroke="${AMB}" stroke-width="1.5" stroke-dasharray="2 2"/>`;
+      if (best != null && val(ghost) > best) g += `<text x="${x1 - rad(ghost) - 5}" y="${ch.Y(val(ghost)) + 4}" class="pt" text-anchor="end" style="fill:${AMB}">new best</text>`;
     }
-    if (S.length) g += `<text x="${X(0)}" y="${H - 4}" class="pt">${dm(S[0][0])}</text>`;
-    g += `<text x="${W - R}" y="${H - 4}" class="pt" text-anchor="end" style="fill:${AMB}">${gym.date === Core.today() ? 'today' : dm(gym.date)}</text>`;
+    if (S.length) g += `<text x="${X(0)}" y="${H - 3}" class="pt">${dm(S[0][0])}</text>`;
+    g += `<text x="${W - R}" y="${H - 3}" class="pt" text-anchor="end" style="fill:${AMB}">${gym.date === Core.today() ? 'today' : dm(gym.date)}` +
+      `${vToday + vGhost > 0 ? ` · ${fmtN(vToday + vGhost)}${reps ? unitOf(gym.ex) : ' kg'}` : ''}</text>`;
     return `<svg class="pchart exc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(gym.ex)}: the last 3 months and today">${g}</svg>`;
   }
   function liveChart() { const el = $('#exchart'); if (el) el.innerHTML = exChart(); }
 
-  function step(field, dir) {
-    const el = $('#' + field);
-    if (field === 'kg') {
-      // 2.5 kg a step, down to BW (no weight) and no further
-      const k = Math.max(0, Math.round(((parseKg(el.value) ?? 0) + dir * 2.5) * 100) / 100);
-      el.value = kgText(k === 0 ? null : k);
+  // ---- The kg and reps wheels (his ask 2026-11-30, in place of the − / + steppers and the typed field: "not all
+  // weights go in 2.5 kg steps", "the field jumps when the keyboard pops up and down"): like the iPhone's timer,
+  // flick and it snaps to a row, a light tick on each row where the phone allows (iOS 18 Safari ticks for a
+  // switch toggling; Android vibrates). The kg rows: BW, then whole kg to 20, 2.5 steps above, plus every weight
+  // this exercise was ever done with (odd machine stacks, 12 kg dumbbells, his body weight), up to well past the
+  // heaviest. A tap on a row brings it to the middle; a tap on the middle row types a weight that isn't there.
+  const ROW = 36;
+  function kgList(name, cur) {
+    const used = new Set();
+    for (const x of gymHistory()[name] || []) for (const t of x.sets || []) if (t && t[0] > 0) used.add(t[0]);
+    if (cur > 0) used.add(cur);
+    const mx = Math.max(20, ...used), body = !!(exInfo(name) || {}).body;
+    const top = Math.ceil((mx * 1.25 + 10) / 5) * 5, out = new Set(used);
+    if (body) for (let v = Math.max(30, Math.floor(mx) - 20); v <= mx + 15; v += 0.5) out.add(v);
+    else if (mx <= 30) for (let v = 0.5; v <= top; v += 0.5) out.add(v);
+    else { for (let v = 1; v <= 20; v++) out.add(v); for (let v = 22.5; v <= top; v += 2.5) out.add(v); }
+    return [null, ...[...out].sort((a, b) => a - b)];
+  }
+  function repsList(cur) {
+    const out = new Set();
+    for (let v = 1; v <= 30; v++) out.add(v);
+    for (let v = 35; v <= 120; v += 5) out.add(v);
+    [150, 180, 240, 300].forEach(v => out.add(v));
+    if (cur > 0) out.add(cur);
+    return [...out].sort((a, b) => a - b);
+  }
+  const wheel = (f, list, cur) => {
+    const i = Math.max(0, list.indexOf(cur ?? (f === 'kg' ? null : 10)));
+    return `<div class="wcol"><span class="lbl">${f}</span><div class="wheel" data-w="${f}" data-i="${i}">` +
+      list.map((v, j) => `<div class="wi${j === i ? ' on' : ''}" data-wi="${j}" data-v="${v ?? ''}">${f === 'kg' ? kgText(v) : v}</div>`).join('') +
+      '</div><div class="wband"></div></div>';
+  };
+  function initWheels() {
+    for (const w of sheetEl.querySelectorAll('.wheel')) { w._i = +w.dataset.i; w.scrollTop = w._i * ROW; }
+  }
+  // a tick: Android vibrates; iOS (18+) has no vibrate, but toggling a switch checkbox makes Safari tick
+  let hapEl = null;
+  function haptic() {
+    if (navigator.vibrate) { navigator.vibrate(5); return; }
+    if (!hapEl) {
+      hapEl = document.createElement('label');
+      hapEl.setAttribute('aria-hidden', 'true');
+      hapEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
+      hapEl.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+      hapEl.addEventListener('click', ev => ev.stopPropagation());
+      document.body.appendChild(hapEl);
     }
-    else el.value = Math.max(0, (parseInt(el.value, 10) || 0) + dir);
-    gym.next = [parseKg($('#kg').value), parseInt($('#reps').value, 10)];
+    hapEl.click();
+  }
+  function wheelValue(w) { const it = w.children[w._i]; return it ? it.dataset.v : ''; }
+  function wheelScrolled(w) {
+    const i = Math.max(0, Math.min(w.children.length - 1, Math.round(w.scrollTop / ROW)));
+    if (i === w._i) return;
+    const old = w.children[w._i];
+    if (old) old.classList.remove('on');
+    w._i = i;
+    w.children[i].classList.add('on');
+    haptic();
+    const v = wheelValue(w), n = gym.next || [null, 10];
+    gym.next = w.dataset.w === 'kg' ? [parseKg(v), n[1]] : [n[0], parseInt(v, 10)];
     liveChart();
+  }
+  function wheelTap(it) {
+    const w = it.parentElement, j = +it.dataset.wi;
+    if (j !== w._i) return w.scrollTo({ top: j * ROW, behavior: 'smooth' });
+    // the middle row: type a value that isn't on the wheel
+    const col = w.parentElement;
+    if (col.querySelector('.wtype')) return;
+    col.insertAdjacentHTML('beforeend', `<input class="wtype" data-wt="${w.dataset.w}" inputmode="${w.dataset.w === 'kg' ? 'decimal' : 'numeric'}" value="${esc(it.textContent === 'BW' ? '' : it.textContent)}" aria-label="${w.dataset.w}">`);
+    const inp = col.querySelector('.wtype');
+    inp.focus();
+    inp.select();
+  }
+  function wheelTyped(inp) {
+    if (inp._done) return;
+    inp._done = true;
+    const n = gym.next || [null, 10], f = inp.dataset.wt, v = inp.value;
+    if (f === 'kg') gym.next = [parseKg(v), n[1]];
+    else { const r = parseInt(v, 10); if (r > 0) gym.next = [n[0], r]; }
+    renderSheet();
   }
 
   function addSet() {
-    const e = exOf(gym.date, gym.ex), reps = parseInt($('#reps').value, 10);
-    const sets = ((e && e.sets) || []).concat([[parseKg($('#kg').value), isNaN(reps) ? null : reps]]);
+    const e = exOf(gym.date, gym.ex), nx = gym.next || prefill(gym.ex, (e && e.sets) || [], previous(gym.ex, gym.date));
+    const sets = ((e && e.sets) || []).concat([[nx[0] > 0 ? nx[0] : null, nx[1] > 0 ? nx[1] : null]]);
     Store.change({ type: 'gymEx', date: gym.date, name: gym.ex, sets });
     gym.next = null;
     gym.armed = -1;
@@ -1416,8 +1561,6 @@
     if ('gedit' in ds) { gym.editing = !gym.editing; $('#picklist').innerHTML = pickList(); return; }
     if (ds.ghide) { Store.change({ type: 'gymHide', name: ds.ghide, on: true }); $('#picklist').innerHTML = pickList(); return; }
     if (ds.pick) { gym.ex = ds.pick.trim().toLowerCase(); gym.picking = false; gym.search = ''; gym.next = null; gym.armed = -1; return renderSheet(); }
-    if (ds.step) { const [f, dir] = ds.step.split(','); return step(f, +dir); }
-    if ('bw' in ds) { $('#kg').value = 'BW'; gym.next = [null, parseInt($('#reps').value, 10)]; return liveChart(); }
     if (ds.del) return deleteSet(+ds.del);
     switch (ds.g) {
       case 'pick': gym.picking = true; gym.search = ''; return renderSheet();
@@ -1753,6 +1896,8 @@
 
   sheetEl.addEventListener('click', ev => {
     if (ev.target === sheetEl) return closeSheet();
+    const wi = ev.target.closest('.wi');
+    if (wi) return wheelTap(wi);
     const el = ev.target.closest('button');
     if (!el) return;
     if ('close' in el.dataset) return closeSheet();
@@ -1763,8 +1908,10 @@
   sheetEl.addEventListener('input', ev => {
     const id = ev.target.id;
     if (id === 'search') { gym.search = ev.target.value; $('#picklist').innerHTML = pickList(); }
-    if (id === 'kg' || id === 'reps') { gym.next = [parseKg($('#kg').value), parseInt($('#reps').value, 10)]; liveChart(); }
   });
+  // the wheels: scroll doesn't bubble, so catch it on the way down
+  sheetEl.addEventListener('scroll', ev => { if (ev.target.classList && ev.target.classList.contains('wheel')) wheelScrolled(ev.target); }, true);
+  sheetEl.addEventListener('focusout', ev => { if (ev.target.dataset && ev.target.dataset.wt) wheelTyped(ev.target); });
   sheetEl.addEventListener('change', ev => {
     const id = ev.target.id;
     if (id === 'gnote') Store.change({ type: 'gymNote', date: gym.date, text: ev.target.value.trim() });
@@ -1777,7 +1924,7 @@
     if (ev.key !== 'Enter') return;
     const id = ev.target.id;
     if (id === 'search' && gym.search.trim()) { const first = $('#picklist .pk:not(.new)') || $('#picklist .pk.new'); if (first) first.click(); }
-    else if (id === 'kg' || id === 'reps') addSet();
+    else if (ev.target.dataset.wt) wheelTyped(ev.target);
     else if (id === 'gnote' || id === 'exnote') ev.target.blur();
   });
 

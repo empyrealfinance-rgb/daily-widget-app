@@ -397,6 +397,10 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .pk { background: var(--surface2); border: 1px solid var(--line); border-radius: 0; padding: 9px 13px; font-size: 15px; color: var(--text); }
 .pk.done { border-color: #3d7a63; }
 .pk.new { color: var(--accent); background: none; }
+/* the ones to pay attention to (gym.json focus): a colored edge; lit, with the days since, after a week without */
+.pk.focus { border-left: 3px solid #7FA7D9; }
+.pk.due { border-color: #EFC26B; border-left-color: #EFC26B; background: rgba(239, 194, 107, .08); color: #EFC26B; }
+.pk.due small { margin-left: 7px; font-size: 12px; opacity: .8; }
 .pkh { font-size: 12px; color: var(--muted); margin-top: 14px; }
 .pkh + .pks { margin-top: 6px; }
 .chips.pkt { margin-top: 12px; }
@@ -411,13 +415,25 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .sets .del { background: none; border: 0; color: var(--faint); padding: 4px 8px; font-size: 14px; }
 .sets .del.armed { color: var(--danger); }
 /* the numbers get the room: narrower buttons, joined to the field (2026-11-08: "not clenched between the buttons") */
-.steppers { display: flex; gap: 12px; margin-top: 8px; }
-.stepper { flex: 1; min-width: 0; }
-.stepper .lbl { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.stepper .lbl .bwb { width: auto; height: auto; padding: 1px 9px; font-size: 11px; border-radius: 0; color: var(--muted); background: none; }
-.stepper .ctl { display: flex; gap: 0; }
-.stepper button { width: 42px; height: 52px; flex: none; border-radius: 0; font-size: 24px; background: var(--surface2); border: 1px solid var(--line); }
-.stepper input { flex: 1; min-width: 0; width: auto; text-align: center; font-size: 22px; padding: 8px 0; height: 52px; border-left: 0; border-right: 0; }
+/* the kg and reps wheels (2026-11-30): 5 rows, the middle one picked, fading towards the edges */
+.wheels { display: flex; gap: 12px; margin-top: 10px; }
+.wcol { flex: 1; min-width: 0; position: relative; }
+.wcol .lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.wheel { height: 180px; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none;
+  padding: 71px 0; background: var(--surface2); border: 1px solid var(--line);
+  -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
+.wheel::-webkit-scrollbar { display: none; }
+.wi { height: 36px; line-height: 36px; text-align: center; font-size: 19px; color: var(--muted); scroll-snap-align: center; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
+.wi.on { color: var(--text); font-size: 24px; font-weight: 600; }
+.wband { position: absolute; left: 0; right: 0; bottom: 72px; height: 36px; border-top: 1px solid #3a3d44; border-bottom: 1px solid #3a3d44; pointer-events: none; }
+.wtype { position: absolute; left: 1px; right: 1px; bottom: 73px; height: 34px; text-align: center; font-size: 22px; padding: 0; border: 0; background: var(--surface); color: var(--text); }
+/* the progress chart's ticker: the last session, the change in 30 days, the volume */
+.ptick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 12px; }
+.ptick .px { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ptick .ch { font-size: 13px; font-variant-numeric: tabular-nums; }
+.ptick .ch.up { color: #5DCAA5; }
+.ptick .ch.down { color: #E0796B; }
+.ptick .sub { width: 100%; font-size: 12px; color: var(--muted); }
 .exc { margin: 8px 0 2px; background: var(--surface2); }
 
 /* goals (2026-11-26): the to-do card's look; a sphere's name in its color, each goal's aim and review day under its name,
