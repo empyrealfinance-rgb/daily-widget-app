@@ -1118,7 +1118,7 @@
   // gym.json: the exercises, with other names to find them by (also), upper body, lower body or additional
   // (category), done with your body weight (body: its kg is what you weigh, so the next set keeps today's), a line on how (how)
   const exInfo = name => (Store.gym().exercises || []).find(e => e.name === name) || null;
-  const focusOf = name => (exInfo(name) || {}).focus || 99;
+  const rankOf = name => (exInfo(name) || {}).rank || 99;
   const exFits = (name, q) => [name, ...((exInfo(name) || {}).also || [])].some(n => n.toLowerCase().includes(q));
   const gymDay = d => (Core.dayOf(Store.data(), d) || {}).gym || null;
   const exOf = (d, name) => ((gymDay(d) || {}).ex || []).find(e => e.name === name) || null;
@@ -1329,10 +1329,14 @@
   // the exercises as buttons, just names, the latest first, under tabs: gym.json's categories (upper body, lower
   // body; additional and joints were folded into them 2026-11-30), the last one picked kept on this device
   // (prefs.gymTab). A search looks in all of them, under their names; exercises only in the history (an old gym's
-  // machines) show when the search finds them, last. The ones to pay attention to (gym.json focus: 1, 2, 3...; his
-  // ask 2026-11-30, pull-ups, lat pulldown, low row: "I neglected the pullups") come first in that order, and light
-  // up with the days since the last time once a week has gone by without them.
+  // machines) show when the search finds them, last. Each tab in his order of what's most useful now (gym.json
+  // rank; 2026-11-30 "move the most useful ones to the top"), then the latest done. A colored edge says the kind of
+  // movement (gym.json move; his ask the same day: "pulling vs pushing in two different colors"), with a legend.
+  // The ones to pay attention to (gym.json focus: pull-ups, lat pulldown, low row, seated leg curl; "I neglected the
+  // pullups", "the hamstring is the narrowest") light up with the days since once a week has gone by without them.
   const FOCUS_DAYS = 7;
+  const MOVES = [['push', '#F0997B'], ['pull', '#7FA7D9'], ['grip', '#C4A98A'], ['legs', '#5DCAA5'], ['hinge', '#AFA9EC', 'hips & hamstrings'], ['core', '#ED93B1']];
+  const moveColor = n => { const m = MOVES.find(x => x[0] === (exInfo(n) || {}).move); return m ? m[1] : ''; };
   function pickerView() {
     return `<div class="row"><button class="back" data-g="back" aria-label="Back">‹</button>` +
       `<input id="search" aria-label="Find or add an exercise" autocomplete="off" autocapitalize="off" value="${esc(gym.search)}"></div>` +
@@ -1345,11 +1349,11 @@
     const hidden = Store.config().gymHidden || [];
     const names = [...new Set([...cat.map(e => e.name), ...(q ? Object.keys(hist) : [])])]
       .filter(n => (!q || exFits(n, q)) && !hidden.includes(n))
-      .sort((a, b) => (focusOf(a) - focusOf(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
+      .sort((a, b) => (rankOf(a) - rankOf(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
     const today = n => (hist[n] || []).some(x => x.date === gym.date);
     // a focus exercise not done in the last week (before the gym day being filled in): lit, with how long it's been
     const due = n => {
-      if (focusOf(n) === 99 || today(n)) return '';
+      if (!(exInfo(n) || {}).focus || today(n)) return '';
       const l = (hist[n] || []).filter(x => x.date < gym.date).pop();
       const days = l ? Core.diffDays(l.date, gym.date) : null;
       return days === null ? 'not yet' : days >= FOCUS_DAYS ? `${days} d` : '';
@@ -1358,13 +1362,17 @@
     const btn = n => {
       if (gym.editing) return `<button class="pk hide" data-ghide="${esc(n)}">${esc(n)} ×</button>`;
       const d = due(n);
-      return `<button class="pk${today(n) ? ' done' : ''}${focusOf(n) < 99 ? ' focus' : ''}${d ? ' due' : ''}" data-pick="${esc(n)}">${esc(n)}${d ? `<small>${d}</small>` : ''}</button>`;
+      const mc = moveColor(n);
+      return `<button class="pk${today(n) ? ' done' : ''}${mc ? ' mv' : ''}${d ? ' due' : ''}"${mc ? ` style="--mv:${mc}"` : ''} data-pick="${esc(n)}">${esc(n)}${d ? `<small>${d}</small>` : ''}</button>`;
     };
     const tabs = Store.gym().categories || [];
     const catOf = n => { const c = (exInfo(n) || {}).category; return tabs.includes(c) ? c : ''; };
     const section = (c, head) => {
       const list = names.filter(n => catOf(n) === c);
-      return list.length ? (head ? `<div class="pkh">${esc(head)}</div>` : '') + `<div class="pks">${list.map(btn).join('')}</div>` : '';
+      if (!list.length) return '';
+      const used = MOVES.filter(m => list.some(n => (exInfo(n) || {}).move === m[0]));
+      const legend = !head && used.length ? `<div class="pkl">${used.map(m => `<span style="--mv:${m[1]}"><i></i>${m[2] || m[0]}</span>`).join('')}</div>` : '';
+      return (head ? `<div class="pkh">${esc(head)}</div>` : '') + `<div class="pks">${list.map(btn).join('')}</div>` + legend;
     };
     if (!q) {
       const tab = tabs.includes(prefs.gymTab) ? prefs.gymTab : (tabs[0] || '');

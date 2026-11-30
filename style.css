@@ -397,9 +397,14 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .pk { background: var(--surface2); border: 1px solid var(--line); border-radius: 0; padding: 9px 13px; font-size: 15px; color: var(--text); }
 .pk.done { border-color: #3d7a63; }
 .pk.new { color: var(--accent); background: none; }
-/* the ones to pay attention to (gym.json focus): a colored edge; lit, with the days since, after a week without */
-.pk.focus { border-left: 3px solid #7FA7D9; }
-.pk.due { border-color: #EFC26B; border-left-color: #EFC26B; background: rgba(239, 194, 107, .08); color: #EFC26B; }
+/* the kind of movement (gym.json move) as the left edge's color, and a legend under the buttons; the ones to pay
+   attention to (gym.json focus) lit amber, with the days since, after a week without (the edge keeps its color) */
+.pk.mv { border-left: 4px solid var(--mv); }
+.pk.due { border-color: #EFC26B; background: rgba(239, 194, 107, .08); color: #EFC26B; }
+.pk.due.mv { border-left-color: var(--mv); }
+.pkl { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+.pkl span { display: inline-flex; align-items: center; gap: 6px; }
+.pkl i { width: 4px; height: 12px; background: var(--mv); }
 .pk.due small { margin-left: 7px; font-size: 12px; opacity: .8; }
 .pkh { font-size: 12px; color: var(--muted); margin-top: 14px; }
 .pkh + .pks { margin-top: 6px; }
