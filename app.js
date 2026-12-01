@@ -71,6 +71,8 @@
     // at the bottom: the archive (the "gym progress" button there went 2026-11-08: the gym card has "progress")
     main.innerHTML = cardOrder().filter(k => !(cfg.cardsHidden || []).includes(k)).map(k => cards[k]).join('') + '<div class="pagebtns">' +
       (nArch ? `<button class="arcbtn" data-act="archive">archive · ${nArch}</button>` : '') + '</div>';
+    // folded cards: only their title row (prefs.fold, kept on this device)
+    main.querySelectorAll('.card[data-card]').forEach(c => c.classList.toggle('folded', !!(prefs.fold || {})[c.dataset.card]));
     restoreScroll(scroll);
     homeKeeper.disconnect();
     main.querySelectorAll('.ledger .scroller').forEach(sc => homeKeeper.observe(sc));
@@ -312,7 +314,14 @@
   // this device (prefs.pageOrder); a card added later goes to the end. Since 2026-11-08 (his ask, "that's it for now,
   // the rest can be archived"): to-do, gym, screen time, journal; today and health in the archive (config cardsHidden).
   // A new key, so the order dragged before (prefs.pageCards) doesn't keep the old one.
-  const CARDS = ['todo', 'goals', 'gym', 'screen', 'journal', 'today', 'health'];
+  // 2026-12-01 (his ask): gym right under the to-dos, above goals; moved there once on every device (prefs.gymUp)
+  const CARDS = ['todo', 'gym', 'goals', 'screen', 'journal', 'today', 'health'];
+  if (!prefs.gymUp) {
+    const o = (prefs.pageOrder || []).filter(k => k !== 'gym'), i = o.indexOf('todo');
+    if (o.length) { o.splice(i + 1, 0, 'gym'); prefs.pageOrder = o; }
+    prefs.gymUp = true;
+    savePrefs();
+  }
   const CARD_NAMES = { todo: 'to-do', goals: 'goals', gym: 'gym', screen: 'screen time', journal: 'journal', today: 'today', health: 'health' };
   // a card new since the order was dragged goes after the one before it in CARDS (goals: under the to-dos)
   function cardOrder() {
@@ -320,7 +329,15 @@
     CARDS.forEach((k, i) => { if (!o.includes(k)) o.splice(i ? o.indexOf(CARDS[i - 1]) + 1 : 0, 0, k); });
     return o;
   }
-  let drag = null;
+  let drag = null, dragEnded = 0;
+  // A tap on a card's title folds it to its title row, or unfolds it (2026-12-01, his ask: "fold all of them or unfold
+  // just the ones I need, and make it stick"); a hold still drags it. Kept on this device (prefs.fold).
+  function foldCard(k) {
+    prefs.fold = Object.assign({}, prefs.fold);
+    if (prefs.fold[k]) delete prefs.fold[k]; else prefs.fold[k] = true;
+    savePrefs();
+    render();
+  }
   main.addEventListener('pointerdown', ev => {
     const card = ev.target.closest('.grip') && ev.target.closest('.card[data-card]');
     if (!card || drag) return;
@@ -339,6 +356,7 @@
     clearTimeout(d.timer);
     if (!d.on) return;
     d.card.classList.remove('lifted');
+    dragEnded = Date.now();
     d.card.style.transform = '';
     if (keep) {
       const shown = [...main.querySelectorAll('.card[data-card]')].map(c => c.dataset.card);
@@ -1026,6 +1044,8 @@
     if (swallowClick) { swallowClick = false; return; }
     const line = ev.target.closest('.dline');
     if (line && !ev.target.closest('button') && (ev.ctrlKey || ev.altKey || ev.metaKey)) return momentPop(line, ev.clientX);
+    const tt = ev.target.closest('.title.grip'), tc = tt && tt.closest('.card[data-card]');
+    if (tc && Date.now() - dragEnded > 500) return foldCard(tc.dataset.card);
     const el = ev.target.closest('button');
     if (!el) return;
     if (press && press.long && press.el === el) { press = null; return; }
@@ -1420,9 +1440,9 @@
       `<div id="exchart">${exChart()}</div>` +
       `<ol class="sets">${sets.map((s, i) => `<li><span><span class="n">${i + 1}</span>${kgText(s[0])} × ${s[1] ?? '?'}</span>` +
         `<button class="del${gym.armed === i ? ' armed' : ''}" data-del="${i}">${gym.armed === i ? 'delete?' : '✕'}</button></li>`).join('')}</ol>` +
-      `<div class="wheels">${wheel('kg', kgList(gym.ex, next[0]), next[0])}${wheel('reps', repsList(next[1]), next[1])}</div>` +
-      `<div class="exyt">${ytForm(gym.ex, 'form')}</div>` +
+      `<div class="wheels"><div class="wband"></div>${wheel('kg', kgList(gym.ex, next[0]), next[0], 'kg')}${wheel('reps', repsList(next[1]), next[1], unitOf(gym.ex).trim())}</div>` +
       `<button class="btn wide primary big" data-g="addset">Add set ${sets.length + 1}</button>` +
+      `<div class="exyt">${ytForm(gym.ex)}</div>` +
       (sets.length ? `<label>note<input id="exnote" value="${esc(e.note)}"></label>` : '') +
       // the how-to, folded, at the very bottom (2026-12-01: "way too extensive" above the chart); stays as it was
       // left while this exercise is open
@@ -1492,31 +1512,64 @@
     if (cur > 0) out.add(cur);
     return [...out].sort((a, b) => a - b);
   }
-  const wheel = (f, list, cur) => {
+  // Drawn like the iPhone's timer (2026-12-01, "even more like Apple's timer"): no boxes, one soft band across both
+  // wheels with the unit beside the number, the rows above and below turning away on a drum and fading
+  const wheel = (f, list, cur, unit) => {
     const i = Math.max(0, list.indexOf(cur ?? (f === 'kg' ? null : 10)));
-    return `<div class="wcol"><span class="lbl">${f}</span><div class="wheel" data-w="${f}" data-i="${i}">` +
+    return `<div class="wcol"><div class="wheel" data-w="${f}" data-i="${i}">` +
       list.map((v, j) => `<div class="wi${j === i ? ' on' : ''}" data-wi="${j}" data-v="${v ?? ''}">${f === 'kg' ? kgText(v) : v}</div>`).join('') +
-      '</div><div class="wband"></div></div>';
+      `</div><span class="wunit">${unit}</span></div>`;
   };
   function initWheels() {
-    for (const w of sheetEl.querySelectorAll('.wheel')) { w._i = +w.dataset.i; w.scrollTop = w._i * ROW; }
+    for (const w of sheetEl.querySelectorAll('.wheel')) { w._i = +w.dataset.i; w.scrollTop = w._i * ROW; drum(w); }
   }
-  // a tick: Android vibrates; iOS (18+) has no vibrate, but toggling a switch checkbox makes Safari tick
-  let hapEl = null;
-  function haptic() {
-    if (navigator.vibrate) { navigator.vibrate(5); return; }
-    if (!hapEl) {
-      hapEl = document.createElement('label');
-      hapEl.setAttribute('aria-hidden', 'true');
-      hapEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
-      hapEl.innerHTML = '<input type="checkbox" switch tabindex="-1">';
-      hapEl.addEventListener('click', ev => ev.stopPropagation());
-      document.body.appendChild(hapEl);
+  // the drum: each row near the middle tilts by how far it is from it, and fades
+  function drum(w) {
+    const c = w.scrollTop / ROW, n = w.children.length;
+    for (let j = Math.max(0, Math.floor(c) - 4); j < Math.min(n, Math.ceil(c) + 5); j++) {
+      const d = j - c, a = Math.max(-75, Math.min(75, d * 22)), it = w.children[j];
+      it.style.transform = `perspective(260px) rotateX(${(-a).toFixed(1)}deg)`;
+      it.style.opacity = Math.max(0.12, 1 - Math.abs(d) * 0.3).toFixed(2);
     }
-    hapEl.click();
+  }
+  // a tick on each row: Android vibrates; an iPhone web app can't (Apple keeps the Taptic Engine to its own apps:
+  // the switch-checkbox trick only ticks on a tap, never while scrolling), so a soft click sound instead, like the
+  // timer's, which the ring/silent switch mutes as it mutes the timer's
+  let hapEl = null, actx = null;
+  function audioOn() {
+    try {
+      if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); }
+      if (actx && actx.state !== 'running') actx.resume();
+    } catch {}
+  }
+  function haptic() {
+    if (navigator.vibrate) navigator.vibrate(5);
+    else {
+      if (!hapEl) {
+        hapEl = document.createElement('label');
+        hapEl.setAttribute('aria-hidden', 'true');
+        hapEl.style.cssText = 'position:fixed;left:-100px;top:0;width:1px;height:1px;overflow:hidden;opacity:0';
+        hapEl.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+        hapEl.addEventListener('click', ev => ev.stopPropagation());
+        document.body.appendChild(hapEl);
+      }
+      hapEl.click();
+    }
+    try {
+      if (!actx || actx.state !== 'running') return;
+      const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(), hp = actx.createBiquadFilter();
+      o.type = 'triangle'; o.frequency.value = 1900;
+      hp.type = 'highpass'; hp.frequency.value = 900;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.09, t + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
+      o.connect(hp); hp.connect(g); g.connect(actx.destination);
+      o.start(t); o.stop(t + 0.02);
+    } catch {}
   }
   function wheelValue(w) { const it = w.children[w._i]; return it ? it.dataset.v : ''; }
   function wheelScrolled(w) {
+    drum(w);
     const i = Math.max(0, Math.min(w.children.length - 1, Math.round(w.scrollTop / ROW)));
     if (i === w._i) return;
     const old = w.children[w._i];
@@ -1927,6 +1980,9 @@
   });
   // the wheels: scroll doesn't bubble, so catch it on the way down
   sheetEl.addEventListener('scroll', ev => { if (ev.target.classList && ev.target.classList.contains('wheel')) wheelScrolled(ev.target); }, true);
+  // the click sound needs a touch before it may play (browsers' rule): the first touch on a wheel allows it
+  sheetEl.addEventListener('pointerdown', ev => { if (ev.target.closest && ev.target.closest('.wheels')) audioOn(); });
+  sheetEl.addEventListener('touchend', ev => { if (ev.target.closest && ev.target.closest('.wheels')) audioOn(); });
   sheetEl.addEventListener('toggle', ev => { if (ev.target.classList && ev.target.classList.contains('exhow')) gym.howOpen = ev.target.open; }, true);
   sheetEl.addEventListener('focusout', ev => { if (ev.target.dataset && ev.target.dataset.wt) wheelTyped(ev.target); });
   sheetEl.addEventListener('change', ev => {

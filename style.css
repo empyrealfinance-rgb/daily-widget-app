@@ -316,7 +316,7 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
   background: rgba(227, 227, 229, .12); box-shadow: inset 3px 0 0 var(--c); text-align: left; color: #E3E3E5; }
 .gx span { flex: none; }
 .gx small { flex: 1; min-width: 0; text-align: right; color: rgba(227, 227, 229, .7); font-size: 12.5px; }
-.gxb { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
+.gxb { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; margin-top: 8px; }
 .gxb .rtb.tdnew { color: rgba(239, 194, 107, .85); box-shadow: inset 0 0 0 1px rgba(239, 194, 107, .35); }
 
 /* ---- routines: a colored tab each, the exercises as bars with their dose; a tap: the how-to */
@@ -327,8 +327,10 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .rtr span, .rtr small, .rtr em { display: block; }
 .rtr small { color: var(--muted); font-size: 12.5px; }
 .rtr em { font-style: normal; font-size: 12.5px; color: var(--text); margin-top: 5px; }
-.gxb .tdnew { height: 30px; padding: 0 10px; text-align: left; border: 0; background: none; color: rgba(227, 227, 229, .55);
-  box-shadow: inset 0 0 0 1px rgba(227, 227, 229, .22); }
+.gxb .tdnew { height: 34px; padding: 0 6px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 13.5px; border: 0; background: none; color: rgba(227, 227, 229, .7); box-shadow: inset 0 0 0 1px rgba(227, 227, 229, .22); }
+/* "+ exercise", the one used most: one line, in the gym's color (2026-12-01: "going in two lines") */
+.gxb [data-gadd] { color: var(--c); box-shadow: inset 0 0 0 1px var(--c); font-weight: 600; }
 
 /* ---- gym progress */
 .pex { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -416,7 +418,7 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .yt:hover, .yt:active { opacity: 1; }
 .rtyt { margin: -2px 0 8px; }
 .yt span { margin-left: 7px; font-size: 13px; color: var(--muted); align-self: center; }
-.exyt { margin: 8px 0 2px; }
+.exyt { margin: 10px 0 2px; }
 .exyt .yt { margin: 0; padding: 6px 8px 6px 0; text-decoration: none; }
 /* the how-to under everything, folded */
 .exhow { margin-top: 14px; }
@@ -432,17 +434,22 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .sets .del.armed { color: var(--danger); }
 /* the numbers get the room: narrower buttons, joined to the field (2026-11-08: "not clenched between the buttons") */
 /* the kg and reps wheels (2026-11-30): 5 rows, the middle one picked, fading towards the edges */
-.wheels { display: flex; gap: 12px; margin-top: 10px; }
+.wheels { display: flex; gap: 0; margin-top: 12px; position: relative; }
 .wcol { flex: 1; min-width: 0; position: relative; }
-.wcol .lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.wheel { height: 180px; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none;
-  padding: 71px 0; background: var(--surface2); border: 1px solid var(--line);
-  -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); }
+.wheel { position: relative; z-index: 1; height: 180px; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain;
+  scrollbar-width: none; padding: 72px 0; -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
 .wheel::-webkit-scrollbar { display: none; }
-.wi { height: 36px; line-height: 36px; text-align: center; font-size: 19px; color: var(--muted); scroll-snap-align: center; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
-.wi.on { color: var(--text); font-size: 24px; font-weight: 600; }
-.wband { position: absolute; left: 0; right: 0; bottom: 72px; height: 36px; border-top: 1px solid #3a3d44; border-bottom: 1px solid #3a3d44; pointer-events: none; }
-.wtype { position: absolute; left: 1px; right: 1px; bottom: 73px; height: 34px; text-align: center; font-size: 22px; padding: 0; border: 0; background: var(--surface); color: var(--text); }
+/* the number ends just left of the middle, the unit sits just right of it, as on the timer */
+.wi { height: 36px; line-height: 36px; text-align: right; padding-right: calc(50% + 4px); font-size: 22px; color: var(--muted);
+  scroll-snap-align: center; font-variant-numeric: tabular-nums; cursor: pointer; -webkit-user-select: none; user-select: none;
+  transform-origin: 50% 50%; backface-visibility: hidden; }
+.wi.on { color: #E3E3E5; }
+.wunit { position: absolute; z-index: 2; top: 72px; left: calc(50% + 6px); line-height: 36px; font-size: 15px; font-weight: 600;
+  color: #E3E3E5; pointer-events: none; }
+.wband { position: absolute; left: 0; right: 0; top: 72px; height: 36px; border-radius: 9px; background: rgba(227, 227, 229, .09); pointer-events: none; }
+.wtype { position: absolute; z-index: 3; left: 8px; right: 8px; top: 73px; height: 34px; text-align: center; font-size: 22px; padding: 0;
+  border: 0; border-radius: 8px; background: var(--surface2); color: var(--text); }
 /* the progress chart's ticker: the last session, the change in 30 days, the volume */
 .ptick { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 12px; }
 .ptick .px { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -482,3 +489,13 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .gerow .btn { margin-bottom: 2px; }
 #sheet input[type=color] { padding: 2px; height: 42px; min-width: 60px; }
 #sheet select { font: inherit; font-size: 16px; color: var(--text); background: #141518; border: 1px solid var(--line); border-radius: 0; padding: 8px; width: 100%; }
+
+/* ---- folded cards (a tap on the title): only the title row, a chevron says which way (2026-12-01) */
+.card[data-card] .title.grip { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.card[data-card] .title.grip::after { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 0 2px 8px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); opacity: .6; }
+.card.folded .title.grip::after { transform: rotate(-45deg); margin-bottom: 0; }
+.card.folded > :not(.th):not(.tdtitle):not(.title):not(.scroller) { display: none; }
+.card.folded.ledger .lrow:not(.head), .card.folded .tcol { display: none; }
+.card.folded .th, .card.folded .tdtitle { margin-bottom: 0; }
+.card.folded { padding-bottom: 10px; }
