@@ -1360,7 +1360,7 @@
   // movement (gym.json move; his ask the same day: "pulling vs pushing in two different colors"), with a legend.
   // The ones to pay attention to (gym.json focus: pull-ups, lat pulldown, low row, seated leg curl; "I neglected the
   // pullups", "the hamstring is the narrowest") light up with the days since once a week has gone by without them.
-  const FOCUS_DAYS = 7;
+  const FOCUS_DAYS = 7, SKIPPED = 2, LIFT_RANK = 8;
   const MOVES = [['push', '#F0997B'], ['pull', '#7FA7D9'], ['grip', '#C4A98A'], ['legs', '#5DCAA5'], ['hinge', '#AFA9EC', 'hips & hamstrings'], ['core', '#ED93B1']];
   const moveColor = n => { const m = MOVES.find(x => x[0] === (exInfo(n) || {}).move); return m ? m[1] : ''; };
   function pickerView() {
@@ -1373,10 +1373,28 @@
     const hist = gymHistory(), q = gym.search.trim().toLowerCase(), cat = Store.gym().exercises || [];
     const last = n => (hist[n] ? hist[n][hist[n].length - 1].date : '');
     const hidden = Store.config().gymHidden || [];
+    const tabs = Store.gym().categories || [];
+    const catOf = n => { const c = (exInfo(n) || {}).category; return tabs.includes(c) ? c : ''; };
+    const today = n => (hist[n] || []).some(x => x.date === gym.date);
+    // Skipped (his note 2026-12-01: "bring the required exercises higher, but make sure it won't make me train some
+    // less than I should a few weeks in a row"): one of his top 8 (gym.json rank 2..8) left out of the last 2+ sessions
+    // of its tab (upper / lower body days) moves up, right under his first (rank 1, pull-ups: he starts with it), still in
+    // his order, with how many it missed. So none of them can slide for weeks; the ones he does every time never move,
+    // and the ones ranked lower (parked on purpose: squat press, leg press) don't nag.
+    const sessions = {};
+    for (const [n, l] of Object.entries(hist)) {
+      const c = catOf(n);
+      if (c) for (const x of l) if (x.date < gym.date) (sessions[c] = sessions[c] || new Set()).add(x.date);
+    }
+    const missed = n => {
+      if (rankOf(n) < 2 || rankOf(n) > LIFT_RANK || today(n)) return 0;
+      const l = (hist[n] || []).filter(x => x.date < gym.date).pop();
+      return [...(sessions[catOf(n)] || [])].filter(d => !l || d > l.date).length;
+    };
+    const skipped = n => missed(n) >= SKIPPED;
     const names = [...new Set([...cat.map(e => e.name), ...(q ? Object.keys(hist) : [])])]
       .filter(n => (!q || exFits(n, q)) && !hidden.includes(n))
-      .sort((a, b) => (rankOf(a) - rankOf(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
-    const today = n => (hist[n] || []).some(x => x.date === gym.date);
+      .sort((a, b) => ((rankOf(b) === 1) - (rankOf(a) === 1)) || (skipped(b) - skipped(a)) || (rankOf(a) - rankOf(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
     // a focus exercise not done in the last week (before the gym day being filled in): lit, with how long it's been
     const due = n => {
       if (!(exInfo(n) || {}).focus || today(n)) return '';
@@ -1387,17 +1405,21 @@
     // editing (the "edit" chip): × on each, a tap takes it off the lists (the archive brings it back)
     const btn = n => {
       if (gym.editing) return `<button class="pk hide" data-ghide="${esc(n)}">${esc(n)} ×</button>`;
-      const d = due(n);
-      const mc = moveColor(n);
-      return `<button class="pk${today(n) ? ' done' : ''}${mc ? ' mv' : ''}${d ? ' due' : ''}"${mc ? ` style="--mv:${mc}"` : ''} data-pick="${esc(n)}">${esc(n)}${d ? `<small>${d}</small>` : ''}</button>`;
+      const d = due(n), m = missed(n), mc = moveColor(n);
+      const tag = d ? `<small>${d}</small>` : m >= SKIPPED ? `<small class="miss">${(hist[n] || []).length ? 'missed ' + m : 'new'}</small>` : '';
+      return `<button class="pk${today(n) ? ' done' : ''}${mc ? ' mv' : ''}${d ? ' due' : ''}"${mc ? ` style="--mv:${mc}"` : ''} data-pick="${esc(n)}">${esc(n)}${tag}</button>`;
     };
-    const tabs = Store.gym().categories || [];
-    const catOf = n => { const c = (exInfo(n) || {}).category; return tabs.includes(c) ? c : ''; };
+    // the balance: each kind of movement's sets in the last 7 days, beside its color in the legend
+    const week = {}, from = Core.addDays(gym.date, -6);
+    for (const [n, l] of Object.entries(hist)) {
+      const mv = (exInfo(n) || {}).move;
+      if (mv) for (const x of l) if (x.date >= from && x.date <= gym.date) week[mv] = (week[mv] || 0) + (x.sets || []).length;
+    }
     const section = (c, head) => {
       const list = names.filter(n => catOf(n) === c);
       if (!list.length) return '';
       const used = MOVES.filter(m => list.some(n => (exInfo(n) || {}).move === m[0]));
-      const legend = !head && used.length ? `<div class="pkl">${used.map(m => `<span style="--mv:${m[1]}"><i></i>${m[2] || m[0]}</span>`).join('')}</div>` : '';
+      const legend = !head && used.length ? `<div class="pkl">${used.map(m => `<span style="--mv:${m[1]}"><i></i>${m[2] || m[0]}<b>${week[m[0]] || 0}</b></span>`).join('')}<em>sets in 7 days</em></div>` : '';
       return (head ? `<div class="pkh">${esc(head)}</div>` : '') + `<div class="pks">${list.map(btn).join('')}</div>` + legend;
     };
     if (!q) {
