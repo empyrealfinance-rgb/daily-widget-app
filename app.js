@@ -514,36 +514,50 @@
     }
     Store.change({ type: 'todoDone', id, done: t.done ? null : Core.stamp() });
   }
-  // ---- Goals (2026-11-26, his ask; the desk widget shows them under its to-dos): a sphere each (Финансы, Личный бренд,
-  // Здоровье), its goals: the aim and the day to look back, the open steps as bars (the first is the next one; its box
-  // ticks it; ticking a goal's last one opens "что дальше?" in place for the next), "+ step", and the practices with
-  // their last weeks as boxes (a box ticks, right-click / hold: its note, like any task's). "edit": spheres, goals,
-  // practices: names, aims, dates, colors, new ones, archive. Steps are to-dos with goal (Core.goalView).
-  const gl = { typing: null };        // the step being typed: { goal, id ('' = new), text }
+  // ---- Goals (2026-11-26, his ask; the desk widget shows them under its to-dos). Since 2026-12-01 his pick "C" of three
+  // drafts ("the goals tab is confusing, showing all at once; I just want to add steps to the spheres of life to know
+  // what I need to do next, either one-off tasks or daily check boxes"): a line per sphere, its name in its color, its
+  // next step and the box that ticks it (no open step: its daily's box for today), "+N" for the steps after it. A tap
+  // on the line opens it (kept on this device, prefs.goalOpen): all its steps, its dailies with the week's boxes, "+ step"
+  // (once: a to-do; daily: a box each day) and "edit" (rename, archive). Goals stay in the data underneath, one per
+  // sphere as before (one is made with the sphere's name when a sphere has none); steps are to-dos with goal, dailies
+  // tasks with goal (Core.goalView).
+  const gl = { typing: null, edit: null };     // typing: { sphere, goal, id ('' = new), text, kind: once / daily }; edit: a sphere id, or '' for a new one
   function goalsCard(cfg, data, now) {
     const v = Core.goalView(cfg, Store.todo(), data, now), nw = innerWidth < 500 ? 1 : 4;      // weeks of boxes: a phone this week only
     const dates = Core.span(Core.addDays(Core.monday(now), -7 * (nw - 1)), Core.addDays(Core.monday(now), 6));
-    const head = `<div class="tdtitle gtitle"><span class="title grip">goals</span><button class="gedb" data-gedall>edit</button></div>`;
-    if (!v.length) return `<section class="card tdc gc" data-card="goals">${head}<p class="muted small">No goals yet: edit.</p></section>`;
-    let out = '', last = '';
-    for (const g of v) {
-      const c = g.color || AMB;
-      if (g.sphere.id !== last) { out += `<div class="gsph" style="--c:${c}">${esc(g.sphere.name)}</div>`; last = g.sphere.id; }
-      const meta = [g.goal.aim, g.goal.review ? 'review ' + pretty(g.goal.review) : ''].filter(Boolean).map(esc).join(' · ');
-      out += `<div class="ggoal"><div class="gname"><span>${esc(g.goal.name)}${meta ? `<span class="gmeta">${meta}</span>` : ''}</span>` +
-        `<button class="gplus" data-gnew="${g.goal.id}">+ step</button></div><div class="tdlist">`;
-      const typingHere = gl.typing && gl.typing.goal === g.goal.id;
-      for (const s of g.recent.filter(s => td.fading.has(s.id)).concat(g.steps)) {
-        if (typingHere && gl.typing.id === s.id) { out += stepTyping(c, g.goal); continue; }
-        const f = td.fading.get(s.id);
-        out += `<div class="tdbar${f ? ' gone' : ''}${s === g.steps[0] ? '' : ' later'}" style="--c:${c}${f ? `;--d:${f - Date.now()}ms` : ''}">` +
-          `<button class="tdw" data-gstep="${s.id}" data-todo="${s.id}">${esc(s.text)}</button>` +
-          `<button class="tdx" data-gtick="${s.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button></div>`;
+    const spheres = (cfg.spheres || []).filter(s => Core.statusOn(s, now) === 'active');
+    const head = `<div class="tdtitle gtitle"><span class="title grip">goals</span><button class="gedb" data-gsnew>+ sphere</button></div>`;
+    const byStamp = (a, b) => ((a.on + (a.t || '')) < (b.on + (b.t || '')) ? -1 : 1);
+    let out = '';
+    for (const s of spheres) {
+      const gs = v.filter(g => g.sphere.id === s.id), c = s.color || AMB, open = prefs.goalOpen === s.id;
+      const steps = gs.flatMap(g => g.steps).sort(byStamp), recent = gs.flatMap(g => g.recent.filter(x => td.fading.has(x.id)));
+      const prac = gs.flatMap(g => g.practices);
+      // the line: the next step and its box, else the daily not done today (else the first) and today's box
+      let next = '', tick = '';
+      if (steps.length) {
+        next = esc(steps[0].text) + (steps.length > 1 ? `<span class="gcnt">+${steps.length - 1}</span>` : '');
+        tick = `<button class="tdx" data-gtick="${steps[0].id}" aria-label="Done"></button>`;
+      } else if (prac.length) {
+        const p = prac.find(x => !x.done) || prac[0], e = Core.entryOf(p.task, data, now);
+        next = esc(p.task.name) + (p.hint ? `<span class="gcnt">${esc(p.hint)}</span>` : '');
+        tick = `<span class="glbox">${box({ id: p.task.id }, { date: now, state: Core.cell(p.task, data, now, now, cfg), note: (e && e.note) || '' }, 'tasks', c)}</span>`;
+      } else next = '<b class="gwhat">что дальше?</b>';
+      out += `<div class="gline${open ? ' on' : ''}" style="--c:${c}"><button class="gln" data-gopen="${s.id}"><span class="gnm">${esc(s.name)}</span>` +
+        `<span class="gnx">${next}</span></button>${tick}</div>`;
+      if (!open) continue;
+      // opened: every step, the dailies with their weeks, + step and edit
+      out += `<div class="gopen" style="--c:${c}"><div class="tdlist">`;
+      const typingHere = gl.typing && gl.typing.sphere === s.id;
+      for (const x of recent.concat(steps)) {
+        if (typingHere && gl.typing.id === x.id) { out += stepTyping(c); continue; }
+        const f = td.fading.get(x.id);
+        out += `<div class="tdbar${f ? ' gone' : ''}${x === steps[0] ? '' : ' later'}" style="--c:${c}${f ? `;--d:${f - Date.now()}ms` : ''}">` +
+          `<button class="tdw" data-gstep="${x.id}" data-todo="${x.id}">${esc(x.text)}</button>` +
+          `<button class="tdx" data-gtick="${x.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button></div>`;
       }
-      if (typingHere && !gl.typing.id) out += stepTyping(c, g.goal);
-      else if (!g.steps.length && !g.practices.length)
-        out += `<button class="tdnew gnext" data-gnew="${g.goal.id}" style="--c:${c}">${esc(g.goal.name)} · <b>что дальше?</b></button>`;
-      for (const p of g.practices) {
+      for (const p of prac) {
         const row = { id: p.task.id }, weeks = [];
         for (let i = 0; i < dates.length; i += 7) weeks.push(dates.slice(i, i + 7));
         const cells = weeks.map(w => `<span class="gwk">${w.map(d => {
@@ -553,17 +567,40 @@
         out += `<div class="tdbar gprac${p.rest ? ' rest' : ''}" style="--c:${c}"><span class="tdw" title="${esc(p.task.how || '')}">${esc(p.task.name)}` +
           `${p.hint ? `<span class="ghint">${esc(p.hint)}</span>` : ''}</span><span class="gsqs">${cells}</span></div>`;
       }
-      out += '</div></div>';
+      if (typingHere && !gl.typing.id) out += stepTyping(c);
+      out += '</div>';
+      if (gl.edit === s.id) out += `<div class="gsedit"><input class="gsn" data-sid="${s.id}" value="${esc(s.name)}" aria-label="Sphere" autocomplete="off" enterkeyhint="done">` +
+        `<button class="gsarch" data-gsarch="${s.id}">archive</button></div>`;
+      else out += `<div class="gacts">${typingHere && !gl.typing.id ? '' : `<button class="tdnew" data-gnews="${s.id}">+ step</button>`}` +
+        `<button class="gedb" data-gsedit="${s.id}">edit</button></div>`;
+      out += '</div>';
     }
+    if (gl.edit === '') out += `<div class="gsedit"><input class="gsn" data-sid="" value="" aria-label="New sphere" autocomplete="off" enterkeyhint="done"></div>`;
+    else if (!spheres.length) out += '<p class="muted small">No spheres yet: + sphere.</p>';
     return `<section class="card tdc gc" data-card="goals">${head}${out}</section>`;
   }
-  function stepTyping(c, goal) {
-    return `<div class="tdbar typing" style="--c:${c}"><input class="gdi" value="${esc(gl.typing.text)}" ` +
-      `aria-label="${esc(goal.name)}: что дальше?" autocomplete="off" enterkeyhint="done"><span class="tdday">что дальше?</span></div>`;
+  function stepTyping(c) {
+    const k = gl.typing.kind;
+    return `<div class="tdbar typing" style="--c:${c}"><input class="gdi" value="${esc(gl.typing.text)}" aria-label="что дальше?" autocomplete="off" enterkeyhint="done">` +
+      (gl.typing.id ? '' : `<button class="gk${k === 'once' ? ' on' : ''}" data-gkind="once">once</button><button class="gk${k === 'daily' ? ' on' : ''}" data-gkind="daily">daily</button>`) + '</div>';
   }
-  function startStep(goal, id) {
-    const t = id ? (Store.todo().items || []).find(x => x.id === id) : null;
-    gl.typing = { goal, id: id || '', text: t ? t.text : '' };
+  // the goal a sphere's new steps go to: its first active one, or one made now with the sphere's name
+  function goalFor(sphere) {
+    const cfg = Store.config(), now = Core.today();
+    const g = (cfg.goals || []).find(x => x.sphere === sphere && Core.statusOn(x, now) === 'active');
+    if (g) return g.id;
+    const s = Core.find(cfg.spheres, sphere), op = Core.newItem(cfg, 'goals', (s && s.name) || 'goal', { sphere });
+    delete op.item.color;
+    Store.change(op);
+    return op.item.id;
+  }
+  function startStep(goal, id, sphere) {
+    const cfg = Store.config(), t = id ? (Store.todo().items || []).find(x => x.id === id) : null;
+    if (!sphere) { const g = Core.find(cfg.goals, goal || (t && t.goal)); sphere = g && g.sphere; }
+    if (!sphere) return;
+    if (prefs.goalOpen !== sphere) { prefs.goalOpen = sphere; savePrefs(); }
+    gl.edit = null;
+    gl.typing = { sphere, goal: goal || (t && t.goal) || '', id: id || '', text: t ? t.text : '', kind: 'once' };
     render();
     const f = main.querySelector('.gdi');
     if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
@@ -574,22 +611,72 @@
     gl.typing = null;
     const text = f ? f.value.trim() : '';
     quiet = true;
-    if (save && text && !tp.id) Store.change(Core.newStep(tp.goal, text));
-    else if (save && text && text !== tp.text) Store.change({ type: 'todoEdit', id: tp.id, text });
+    if (save && text && !tp.id) {
+      const goal = tp.goal || goalFor(tp.sphere), cfg = Store.config(), s = Core.find(cfg.spheres, tp.sphere);
+      if (tp.kind === 'daily') Store.change(Core.newItem(cfg, 'tasks', text, { kind: 'daily', goal, color: (s && s.color) || '' }));
+      else Store.change(Core.newStep(goal, text));
+    } else if (save && text && text !== tp.text) Store.change({ type: 'todoEdit', id: tp.id, text });
     quiet = false;
     render();
   }
-  // A step's box: like a to-do's; the goal's last open one: "что дальше?" in place right away
+  // A step's box: like a to-do's; the sphere's last open one: the field for the next right away
   function tickStep(id) {
     const t = (Store.todo().items || []).find(x => x.id === id);
     if (!t) return;
     const ticking = !t.done && !td.fading.has(id);
     tickTodo(id);
-    if (ticking && !(Store.todo().items || []).some(x => x.goal === t.goal && !x.done)) startStep(t.goal);
+    if (ticking && prefs.goalOpen && !(Store.todo().items || []).some(x => x.goal === t.goal && !x.done)) startStep(t.goal);
+  }
+  // A sphere: renamed (or made, from "+ sphere") when its field is left; archived with its goals, steps stay, dailies off
+  function endSphere(el, save) {
+    if (!el || el._done) return;
+    el._done = true;
+    const sid = el.dataset.sid, name = el.value.trim(), cfg = Store.config();
+    gl.edit = null;
+    if (save && name) {
+      if (!sid) {
+        const op = Core.newItem(cfg, 'spheres', name, {});
+        Store.change(op);
+        prefs.goalOpen = op.item.id;
+        savePrefs();
+      } else { const s = Core.find(cfg.spheres, sid); if (s && s.name !== name) Store.change({ type: 'rename', list: 'spheres', id: sid, name }); }
+    }
+    render();
+  }
+  function archiveSphere(sid) {
+    const cfg = Store.config(), now = Core.today(), arch = (list, id) => Store.change({ type: 'status', list, id, date: now, status: 'archived' });
+    const goals = (cfg.goals || []).filter(g => g.sphere === sid && Core.statusOn(g, now) === 'active').map(g => g.id);
+    arch('spheres', sid);
+    goals.forEach(g => arch('goals', g));
+    (cfg.tasks || []).filter(t => goals.includes(t.goal) && Core.statusOn(t, now) === 'active').forEach(t => arch('tasks', t.id));
+    gl.edit = null;
+    render();
+  }
+  function goalsTap(ds) {
+    if (ds.gopen) {
+      if (gl.typing) endStep(true);
+      prefs.goalOpen = prefs.goalOpen === ds.gopen ? null : ds.gopen;
+      gl.edit = null;
+      savePrefs();
+      return render(), true;
+    }
+    if (ds.gnews) return startStep(null, '', ds.gnews), true;
+    if (ds.gkind) {
+      if (gl.typing) { gl.typing.kind = ds.gkind; main.querySelectorAll('.gk').forEach(b => b.classList.toggle('on', b.dataset.gkind === ds.gkind)); }
+      const f = main.querySelector('.gdi');
+      if (f) f.focus();
+      return true;
+    }
+    if (ds.gsedit) { gl.edit = ds.gsedit; render(); const f = main.querySelector('.gsn'); if (f) f.focus(); return true; }
+    if (ds.gsarch) return archiveSphere(ds.gsarch), true;
+    if ('gsnew' in ds) { gl.edit = ''; render(); const f = main.querySelector('.gsn'); if (f) f.focus(); return true; }
+    return false;
   }
 
   // while typing, a day, ‹ › or ▦ keeps the field's focus (and the phone's keyboard up)
-  main.addEventListener('pointerdown', ev => { if (td.typing && ev.target.closest('[data-tpick], [data-tmon], [data-tgrid]')) ev.preventDefault(); });
+  main.addEventListener('pointerdown', ev => { if (td.typing && ev.target.closest('[data-tpick], [data-tmon], [data-tgrid]')) ev.preventDefault();
+    // the once / daily chips and a sphere's archive keep the field's focus (its leaving would save and redraw first)
+    if (ev.target.closest('[data-gkind], [data-gsarch]')) ev.preventDefault(); });
 
   // A box. A powder taken shows its dose on it, in the middle, dark on the color (his pick of three, 2026-10-21).
   function box(r, c, list, color) {
@@ -732,6 +819,7 @@
     }
     if (ev.target.matches('.tdi')) endTodo(true);
     if (ev.target.matches('.gdi')) endStep(true);
+    if (ev.target.matches('.gsn')) endSphere(ev.target, true);
   });
   main.addEventListener('keydown', ev => {
     if (ev.target.matches('.dtext') && ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); ev.target.blur(); }
@@ -743,6 +831,7 @@
       ev.preventDefault();
       endTodo(ev.key === 'Enter');
     }
+    if (ev.target.matches('.gsn') && (ev.key === 'Enter' || ev.key === 'Escape')) { ev.preventDefault(); endSphere(ev.target, ev.key === 'Enter'); }
     if (ev.target.matches('.gdi') && (ev.key === 'Enter' || ev.key === 'Escape')) {
       ev.preventDefault();
       endStep(ev.key === 'Enter');
@@ -1057,8 +1146,7 @@
     if ('tgrid' in ds) { if (td.typing) { endTodo(true); td.open = true; } td.open = !td.open; td.month = null; return render(); }
     if (ds.gtick) return tickStep(ds.gtick);
     if (ds.gstep && !(ev.ctrlKey || ev.altKey || ev.metaKey)) { const t = (Store.todo().items || []).find(x => x.id === ds.gstep); return t && startStep(t.goal, t.id); }
-    if (ds.gnew) return startStep(ds.gnew);
-    if ('gedall' in ds) return openSheet(goalsView);
+    if (goalsTap(ds)) return;
     if (ds.ttick) return tickTodo(ds.ttick);
     if (ds.tedit && !(ev.ctrlKey || ev.altKey || ev.metaKey)) return startTodo(null, ds.tedit);
     if ('tnew' in ds) return startTodo(tdDay());
@@ -1386,18 +1474,30 @@
       const c = catOf(n);
       if (c) for (const x of l) if (x.date < gym.date) (sessions[c] = sessions[c] || new Set()).add(x.date);
     }
+    // One per muscle (gym.json muscle: calves, forearms, biceps; his ask 2026-12-01: "three calf exercises in a row?
+    // just one or two, interchanging"): the group's slot (its best rank) goes to the one done longest ago (the one done
+    // today, if any), so they take turns; the others wait after his ranked ones
+    const before = n => { const l = (hist[n] || []).filter(x => x.date < gym.date).pop(); return l ? l.date : ''; };
+    const shown = cat.map(e => e.name).filter(n => !hidden.includes(n));
+    const group = n => { const m = (exInfo(n) || {}).muscle; return m ? shown.filter(x => (exInfo(x) || {}).muscle === m && catOf(x) === catOf(n)) : [n]; };
+    const lead = n => {
+      const g = group(n);
+      return g.find(today) || g.slice().sort((x, y) => (before(x) < before(y) ? -1 : before(x) > before(y) ? 1 : rankOf(x) - rankOf(y)))[0];
+    };
+    const slot = n => { const g = group(n); if (g.length < 2) return rankOf(n); return lead(n) === n ? Math.min(...g.map(rankOf)) : 50 + rankOf(n); };
     const missed = n => {
-      if (rankOf(n) < 2 || rankOf(n) > LIFT_RANK || today(n)) return 0;
-      const l = (hist[n] || []).filter(x => x.date < gym.date).pop();
-      return [...(sessions[catOf(n)] || [])].filter(d => !l || d > l.date).length;
+      const g = group(n);
+      if (slot(n) < 2 || slot(n) > LIFT_RANK || g.some(today)) return 0;
+      const l = g.map(before).sort().pop();
+      return [...(sessions[catOf(n)] || [])].filter(d => !l || d > l).length;
     };
     const skipped = n => missed(n) >= SKIPPED;
     const names = [...new Set([...cat.map(e => e.name), ...(q ? Object.keys(hist) : [])])]
       .filter(n => (!q || exFits(n, q)) && !hidden.includes(n))
-      .sort((a, b) => ((rankOf(b) === 1) - (rankOf(a) === 1)) || (skipped(b) - skipped(a)) || (rankOf(a) - rankOf(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
+      .sort((a, b) => ((slot(b) === 1) - (slot(a) === 1)) || (skipped(b) - skipped(a)) || (slot(a) - slot(b)) || (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0));
     // a focus exercise not done in the last week (before the gym day being filled in): lit, with how long it's been
     const due = n => {
-      if (!(exInfo(n) || {}).focus || today(n)) return '';
+      if (!(exInfo(n) || {}).focus || today(n) || lead(n) !== n) return '';
       const l = (hist[n] || []).filter(x => x.date < gym.date).pop();
       const days = l ? Core.diffDays(l.date, gym.date) : null;
       return days === null ? 'not yet' : days >= FOCUS_DAYS ? `${days} d` : '';
@@ -1889,71 +1989,6 @@
     if (nArchived(Store.config())) renderSheet(); else closeSheet();
   }
 
-  // ---- Goals, edited (the goals card's "edit"): spheres (name, color), their goals (name, aim, why, the review day),
-  // the goals' practices (name, daily or n times a week, days in a row to reach, how). Saved field by field as it's
-  // left; + adds one with a stand-in name, ready to rename; archive takes a goal off with its practices (a sphere with
-  // its goals), the archive brings them back.
-  function goalsView() {
-    const cfg = Store.config(), now = Core.today(), act = l => (l || []).filter(x => Core.statusOn(x, now) === 'active');
-    const fld = (list, it, f, label, attrs = '') => `<label>${label}<input data-gl="${list}" data-gid="${it.id}" data-gf="${f}" value="${esc(it[f] ?? '')}"${attrs}></label>`;
-    const arch = (list, it) => `<button class="btn small" data-garch="${list}" data-id="${it.id}">archive</button>`;
-    let out = sheetHead('goals');
-    for (const s of act(cfg.spheres)) {
-      out += `<div class="gesph" style="--c:${s.color}"><div class="gerow">${fld('spheres', s, 'name', 'sphere')}` +
-        `<label>color<input type="color" data-gl="spheres" data-gid="${s.id}" data-gf="color" value="${esc(s.color || '#EFC26B')}"></label>${arch('spheres', s)}</div>`;
-      for (const g of act(cfg.goals).filter(g => g.sphere === s.id)) {
-        out += `<div class="gegoal"><div class="gerow">${fld('goals', g, 'name', 'goal')}${arch('goals', g)}</div>` +
-          fld('goals', g, 'aim', 'how I\'ll know I got there') + fld('goals', g, 'why', 'what it\'s for') +
-          fld('goals', g, 'review', 'look back at it on', ' type="date"');
-        for (const p of act(cfg.tasks).filter(t => t.goal === g.id)) {
-          out += `<div class="geprac"><div class="gerow">${fld('tasks', p, 'name', 'practice')}` +
-            `<label>how often<select data-gl="tasks" data-gid="${p.id}" data-gf="kind">` +
-            `<option value="daily"${p.kind === 'week' ? '' : ' selected'}>every day</option><option value="week"${p.kind === 'week' ? ' selected' : ''}>n times a week</option></select></label>` +
-            (p.kind === 'week' ? fld('tasks', p, 'perWeek', 'times', ' type="number" min="1" max="7"') : fld('tasks', p, 'streak', 'days in a row to reach', ' type="number" min="1"')) +
-            arch('tasks', p) + '</div>' + fld('tasks', p, 'how', 'how (shown on hover)') + '</div>';
-        }
-        out += `<div class="row"><button class="btn small" data-gaddp="${g.id}">+ practice</button></div></div>`;
-      }
-      out += `<div class="row"><button class="btn small" data-gaddg="${s.id}">+ goal</button></div></div>`;
-    }
-    return out + '<div class="row"><button class="btn small" data-gadds>+ sphere</button></div>' +
-      '<p class="muted small">Steps are added on the goals card (+ step) and on the desk widget. Archived ones come back from the archive.</p>';
-  }
-  function goalsClick(el) {
-    const cfg = Store.config(), ds = el.dataset, now = Core.today();
-    const archive = (list, id) => Store.change({ type: 'status', list, id, date: now, status: 'archived' });
-    if (ds.garch) {
-      archive(ds.garch, ds.id);
-      const goals = ds.garch === 'spheres' ? (cfg.goals || []).filter(g => g.sphere === ds.id).map(g => g.id) : ds.garch === 'goals' ? [ds.id] : [];
-      goals.forEach(g => { if (ds.garch === 'spheres') archive('goals', g); });
-      (cfg.tasks || []).filter(t => goals.includes(t.goal) && Core.statusOn(t, now) === 'active').forEach(t => archive('tasks', t.id));
-    } else if ('gadds' in ds) Store.change(Core.newItem(cfg, 'spheres', 'new sphere', {}));
-    else if (ds.gaddg) Store.change(Core.newItem(cfg, 'goals', 'new goal', { sphere: ds.gaddg }));
-    else if (ds.gaddp) {
-      const g = Core.find(cfg.goals, ds.gaddp), s = g && Core.find(cfg.spheres, g.sphere);
-      Store.change(Core.newItem(cfg, 'tasks', 'new practice', { kind: 'daily', goal: ds.gaddp, color: (s && s.color) || '' }));
-    } else return;
-    renderSheet();
-  }
-  // a field left: its value saved (a name: renamed; a number as a number; a sphere's color: its practices' too)
-  function goalsChange(el) {
-    const { gl: list, gid: id, gf: f } = el.dataset, cfg = Store.config(), item = Core.find(cfg[list], id);
-    if (!item) return;
-    let v = el.value.trim();
-    if (el.type === 'number') v = v === '' ? '' : Math.max(1, parseInt(v, 10) || 1);
-    if (String(item[f] ?? '') === String(v)) return;
-    if (f === 'name') { if (v) Store.change({ type: 'rename', list, id, name: v }); }
-    else Store.change({ type: 'set', list, id, field: f, value: v });
-    if (list === 'tasks' && f === 'kind') {
-      if (v === 'week' && !item.perWeek) Store.change({ type: 'set', list, id, field: 'perWeek', value: 3 });
-      renderSheet();
-    }
-    if (list === 'spheres' && f === 'color') {
-      const goals = (cfg.goals || []).filter(g => g.sphere === id).map(g => g.id);
-      (cfg.tasks || []).filter(t => goals.includes(t.goal)).forEach(t => Store.change({ type: 'set', list: 'tasks', id: t.id, field: 'color', value: v }));
-    }
-  }
-
   // ---- Settings: token, this device, colors
 
   function openSettings() { openSheet(settingsView); }
@@ -1995,7 +2030,7 @@
     if ('close' in el.dataset) return closeSheet();
     if (sheetRender === gymView) gymClick(el); else if (sheetRender === analysisView) anaClick(el);
     else if (sheetRender === progressView) progClick(el); else if (sheetRender === archiveView) archiveClick(el);
-    else if (sheetRender === routinesView) routinesClick(el); else if (sheetRender === goalsView) goalsClick(el); else settingsClick(el);
+    else if (sheetRender === routinesView) routinesClick(el); else settingsClick(el);
   });
   sheetEl.addEventListener('input', ev => {
     const id = ev.target.id;
@@ -2013,7 +2048,6 @@
     if (id === 'gnote') Store.change({ type: 'gymNote', date: gym.date, text: ev.target.value.trim() });
     if (id === 'exnote') { const e = exOf(gym.date, gym.ex); if (e) Store.change({ type: 'gymEx', date: gym.date, name: gym.ex, sets: e.sets, note: ev.target.value.trim() }); }
     if (id === 'colors') { prefs.colors = ev.target.checked; savePrefs(); render(); }
-    if (ev.target.dataset.gl) goalsChange(ev.target);
   });
   sheetEl.addEventListener('keydown', ev => {
     if (ev.key === 'Escape') return closeSheet();
