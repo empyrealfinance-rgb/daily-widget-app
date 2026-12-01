@@ -316,7 +316,7 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
   background: rgba(227, 227, 229, .12); box-shadow: inset 3px 0 0 var(--c); text-align: left; color: #E3E3E5; }
 .gx span { flex: none; }
 .gx small { flex: 1; min-width: 0; text-align: right; color: rgba(227, 227, 229, .7); font-size: 12.5px; }
-.gxb { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 8px; margin-top: 8px; }
+.gxb { display: grid; grid-template-columns: 1fr; margin-top: 8px; }
 .gxb .rtb.tdnew { color: rgba(239, 194, 107, .85); box-shadow: inset 0 0 0 1px rgba(239, 194, 107, .35); }
 
 /* ---- routines: a colored tab each, the exercises as bars with their dose; a tap: the how-to */

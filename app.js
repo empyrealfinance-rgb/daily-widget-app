@@ -680,8 +680,9 @@
       `<span class="sums">${t ? `<span>${Core.weekCount(t, data, date)}/${t.perWeek} this week</span>` : ''}</span></div>` +
       ex.map(e => `<button class="gx" data-gex="${esc(e.name)}"><span>${esc(e.name)}</span><small>${esc(fmtSets(e.sets))}</small></button>`).join('') +
       (!ex.length ? `<p class="muted small">${g ? 'went, no details' : last ? `nothing today · last: ${pretty(last)}` : 'nothing today'}</p>` : '') +
-      '<div class="gxb"><button class="tdnew" data-gadd>+ exercise</button><button class="tdnew" data-act="progress">progress</button>' +
-      '<button class="tdnew rtb" data-act="routines">routines</button></div></section>';
+      // just "+ exercise" (2026-12-01: routines and progress off the card, "don't need / don't use"; an exercise's own
+      // progress chip still opens progress, and gym.json routines stay in the file)
+      '<div class="gxb"><button class="tdnew" data-gadd>+ exercise</button></div></section>';
   }
 
   // The journal: a wide + on top opens the field for a new line; the newest line first (he asked 2026-10-19)
