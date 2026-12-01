@@ -1194,9 +1194,9 @@
   // holds (plank, dead hang: their how says reps = seconds) count seconds
   // a YouTube search for the exercise's form, as a small logo button beside its how-to (his ask 2026-11-30: "so I
   // can watch the form whenever I need it"); opens YouTube (the app on the phone) in its own tab
-  const ytForm = name => `<a class="yt" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name + ' form')}" target="_blank" rel="noopener" ` +
+  const ytForm = (name, label) => `<a class="yt" href="https://www.youtube.com/results?search_query=${encodeURIComponent(name + ' form')}" target="_blank" rel="noopener" ` +
     `aria-label="${esc(name)} form on YouTube" title="${esc(name)} form on YouTube"><svg viewBox="0 0 28 20" width="24" height="17" aria-hidden="true">` +
-    '<rect width="28" height="20" rx="5" fill="#b5352d"/><path d="M11.2 5.6v8.8l7.6-4.4z" fill="#e6e6e8"/></svg></a>';
+    '<rect width="28" height="20" rx="5" fill="#b5352d"/><path d="M11.2 5.6v8.8l7.6-4.4z" fill="#e6e6e8"/></svg>' + (label ? `<span>${label}</span>` : '') + '</a>';
   const unitOf = name => (/reps = seconds/.test((exInfo(name) || {}).how || '') ? ' s' : ' reps');
   // a smooth line through the points that never overshoots them (monotone cubic), so the peaks stay true
   function smoothPath(p) {
@@ -1416,14 +1416,17 @@
     const next = gym.next = gym.next || prefill(gym.ex, sets, prev), how = (exInfo(gym.ex) || {}).how;
     return `<div class="row"><button class="back" data-g="back" aria-label="Back">‹</button><h3 class="grow">${esc(gym.ex)}</h3>` +
       `<button class="chip" data-g="progress">progress</button><button class="x" data-close aria-label="Close">×</button></div>` +
-      `<p class="small how">${how ? esc(how) + ' ' : ''}${ytForm(gym.ex)}</p>` +
       `<p class="muted small">${prev ? `last time, ${rel(prev.date)}: ${esc(fmtSets(prev.sets))}${prev.note ? ' · ' + esc(prev.note) : ''}` : 'first time'}</p>` +
       `<div id="exchart">${exChart()}</div>` +
       `<ol class="sets">${sets.map((s, i) => `<li><span><span class="n">${i + 1}</span>${kgText(s[0])} × ${s[1] ?? '?'}</span>` +
         `<button class="del${gym.armed === i ? ' armed' : ''}" data-del="${i}">${gym.armed === i ? 'delete?' : '✕'}</button></li>`).join('')}</ol>` +
       `<div class="wheels">${wheel('kg', kgList(gym.ex, next[0]), next[0])}${wheel('reps', repsList(next[1]), next[1])}</div>` +
+      `<div class="exyt">${ytForm(gym.ex, 'form')}</div>` +
       `<button class="btn wide primary big" data-g="addset">Add set ${sets.length + 1}</button>` +
-      (sets.length ? `<label>note<input id="exnote" value="${esc(e.note)}"></label>` : '');
+      (sets.length ? `<label>note<input id="exnote" value="${esc(e.note)}"></label>` : '') +
+      // the how-to, folded, at the very bottom (2026-12-01: "way too extensive" above the chart); stays as it was
+      // left while this exercise is open
+      (how ? `<details class="exhow"${gym.howOpen ? ' open' : ''}><summary>how to</summary><p class="small how">${esc(how)}</p></details>` : '');
   }
 
   // While putting the sets in (his pick G1, 2026-11-08: "see visually where the thing lands as I'm doing it"; drawn
@@ -1569,11 +1572,11 @@
 
   function gymClick(el) {
     const ds = el.dataset;
-    if (ds.ex) { gym.ex = ds.ex; gym.next = null; gym.armed = -1; return renderSheet(); }
+    if (ds.ex) { gym.ex = ds.ex; gym.next = null; gym.armed = -1; gym.howOpen = false; return renderSheet(); }
     if (ds.gtab) { prefs.gymTab = ds.gtab; savePrefs(); $('#picklist').innerHTML = pickList(); return; }
     if ('gedit' in ds) { gym.editing = !gym.editing; $('#picklist').innerHTML = pickList(); return; }
     if (ds.ghide) { Store.change({ type: 'gymHide', name: ds.ghide, on: true }); $('#picklist').innerHTML = pickList(); return; }
-    if (ds.pick) { gym.ex = ds.pick.trim().toLowerCase(); gym.picking = false; gym.search = ''; gym.next = null; gym.armed = -1; return renderSheet(); }
+    if (ds.pick) { gym.ex = ds.pick.trim().toLowerCase(); gym.picking = false; gym.search = ''; gym.next = null; gym.armed = -1; gym.howOpen = false; return renderSheet(); }
     if (ds.del) return deleteSet(+ds.del);
     switch (ds.g) {
       case 'pick': gym.picking = true; gym.search = ''; return renderSheet();
@@ -1924,6 +1927,7 @@
   });
   // the wheels: scroll doesn't bubble, so catch it on the way down
   sheetEl.addEventListener('scroll', ev => { if (ev.target.classList && ev.target.classList.contains('wheel')) wheelScrolled(ev.target); }, true);
+  sheetEl.addEventListener('toggle', ev => { if (ev.target.classList && ev.target.classList.contains('exhow')) gym.howOpen = ev.target.open; }, true);
   sheetEl.addEventListener('focusout', ev => { if (ev.target.dataset && ev.target.dataset.wt) wheelTyped(ev.target); });
   sheetEl.addEventListener('change', ev => {
     const id = ev.target.id;
