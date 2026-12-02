@@ -201,6 +201,18 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 #main .tdi:focus { outline: none; }
 .tdday { color: var(--dim); padding-right: 10px; white-space: nowrap; }
 .tdc .tdnew { height: 30px; padding: 0 10px; text-align: left; color: var(--faint); box-shadow: inset 0 0 0 1px rgba(227, 227, 229, .22); }
+/* to-dos for Claude (2026-12-02, his pick C): their own button, a violet edge while typing, a status chip */
+.tdnews { display: flex; gap: 5px; }
+.tdnews .tdnew:first-child { flex: 1; }
+.tdc .tdnew.auto { color: #B9A6F2; box-shadow: inset 0 0 0 1px rgba(150, 120, 255, .42); white-space: nowrap; }
+.tdbar.typing.auto { box-shadow: inset 3px 0 0 #9678FF, inset 0 0 0 1px #9678FF; }
+.tdbar.typing.auto .tdi { caret-color: #B9A6F2; }
+.tdauto { position: relative; flex: none; margin-right: 6px; padding: 2px 7px; border-radius: 3px; font-size: 12px; white-space: nowrap;
+  color: #C9B6FF; background: rgba(150, 120, 255, .16); }
+.tdauto.s-working { color: #C9B6FF; }
+.tdauto.s-ready { color: #9FE1CB; background: rgba(29, 158, 117, .18); }
+.tdauto.s-ask { color: #FAC775; background: rgba(239, 159, 39, .18); }
+.tdauto.s-new { color: #8A8B90; background: rgba(150, 120, 255, .08); }
 .td3 { display: grid; grid-template-columns: 1fr 1fr 1fr 40px; gap: 8px; margin-bottom: 10px; }
 .tdc .tdmt {
   display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 8px;

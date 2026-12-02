@@ -475,7 +475,7 @@ var Core = (function () {
   // HH:MM"; rep = the repeating to-do it came from. On screen it sits on its own day, so an open one slides left as
   // the days pass. All of them stay in the file.
 
-  function isTodoOp(op) { return /^todo(Add|Done|Edit|Del)$/.test(op.type); }
+  function isTodoOp(op) { return /^todo(Add|Done|Edit|Del|Auto)$/.test(op.type); }
 
   function applyTodo(j, op) {
     j.items = j.items || [];
@@ -486,6 +486,7 @@ var Core = (function () {
     else if (it && op.type === 'todoDone') { if (op.done) it.done = op.done; else delete it.done; }
     else if (it && op.type === 'todoEdit') { if (op.text) it.text = op.text; if (op.on) it.on = op.on; }
     else if (it && op.type === 'todoDel') j.items.splice(k, 1);
+    else if (it && op.type === 'todoAuto') it.auto = op.auto;
     return j;
   }
 
@@ -522,9 +523,13 @@ var Core = (function () {
   var HOME_STEPS = 1000;
   function stepsOf(day) { return day && day.steps && day.steps.n > 0 ? day.steps.n + HOME_STEPS : null; }
 
-  function newTodo(text, date) {
-    var now = new Date();
-    return { type: 'todoAdd', item: { id: newId(), text: text, on: date || ymd(now), t: hhmm(now) } };
+  // auto: a to-do for Claude (2026-12-02, "+ for Claude"): item.auto = { s: 'new' }; the "Auto tasks" chat
+  // (D:\code\auto-todo) works on it in its own session and moves s on: 'working', 'ready' (drafts ready),
+  // 'ask' (needs him); run = its folder there. Only that chat changes it (todoAuto).
+  function newTodo(text, date, auto) {
+    var now = new Date(), op = { type: 'todoAdd', item: { id: newId(), text: text, on: date || ymd(now), t: hhmm(now) } };
+    if (auto) op.item.auto = { s: 'new' };
+    return op;
   }
 
   // The to-dos on screen: the open ones, and a done one for 15 minutes after it was ticked, then it makes room (he

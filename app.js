@@ -408,7 +408,7 @@
       if (tp && tp.id === t.id) return typingBar();
       const f = td.fading.get(t.id), was = !t.done && t.on < now && sel === now ? `<span class="tdlate">${late(t.on, now)}</span>` : '';
       return `<div class="tdbar${f ? ' gone' : ''}" style="--c:${color}${f ? `;--d:${f - Date.now()}ms` : ''}">` +
-        `<button class="tdw" data-tedit="${t.id}" data-todo="${t.id}">${esc(t.text)}</button>${was}` +
+        `<button class="tdw" data-tedit="${t.id}" data-todo="${t.id}">${esc(t.text)}</button>${autoChip(t)}${was}` +
         `<button class="tdx" data-ttick="${t.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button></div>`;
     };
     const meter = (d, i) => {
@@ -424,7 +424,8 @@
       `<div class="td3">${[now, Core.addDays(now, 1), soon].map(meter).join('')}` +
       `<button class="tdgb${td.open || tp ? ' on' : ''}" data-tgrid aria-label="Month">▦</button></div>` +
       `<div class="tdlist">${list.map(bar).join('')}` +
-      (tp && !tp.id ? typingBar() : `<button class="tdnew" data-tnew>+ new${sel !== now ? ' for ' + WD[Core.weekday(sel)] + ' ' + +sel.slice(8) : ''}</button>`) +
+      (tp && !tp.id ? typingBar() : `<div class="tdnews"><button class="tdnew" data-tnew>+ new${sel !== now ? ' for ' + WD[Core.weekday(sel)] + ' ' + +sel.slice(8) : ''}</button>` +
+        '<button class="tdnew auto" data-tauto>+ for Claude</button></div>') +
       '</div></section>';
   }
   // the month: six weeks whatever the month (the same height, so ‹ › stay put); today outlined, the day picked
@@ -443,8 +444,13 @@
   }
   function typingBar() {
     const tp = td.typing;
-    return `<div class="tdbar typing" style="--c:${tp.on === Core.today() ? AMB : BLU}"><input class="tdi" value="${esc(tp.text)}" ` +
-      `aria-label="To-do" autocomplete="off" enterkeyhint="done"><span class="tdday">${dayLabel(tp.on)}</span></div>`;
+    return `<div class="tdbar typing${tp.auto ? ' auto' : ''}" style="--c:${tp.on === Core.today() ? AMB : BLU}"><input class="tdi" value="${esc(tp.text)}" ` +
+      `aria-label="${tp.auto ? 'To-do for Claude' : 'To-do'}" autocomplete="off" enterkeyhint="done">${tp.auto ? '<span class="tdauto">Claude</span>' : ''}<span class="tdday">${dayLabel(tp.on)}</span></div>`;
+  }
+  // A to-do for Claude: where its session is (Core.newTodo; the "Auto tasks" chat moves it on)
+  const AUTO_SAYS = { new: 'queued', working: 'working', ready: 'drafts ready', ask: 'needs you' };
+  function autoChip(t) {
+    return t.auto && !t.done ? `<span class="tdauto s-${esc(t.auto.s)}">${AUTO_SAYS[t.auto.s] || esc(t.auto.s)}</span>` : '';
   }
 
   // A day (in the month or the three): its to-dos. Typing a new one: the day it's for, and that day's to-dos show
@@ -472,10 +478,10 @@
     if (td.typing && box) box.outerHTML = monthBlock(Core.today(), td.typing.on); else render();
   }
   // Typing in place: a new one (the dashed bar; a day to come's date in the ledgers: one for it) or one's words
-  function startTodo(date, id) {
+  function startTodo(date, id, auto) {
     const t = id ? (Store.todo().items || []).find(x => x.id === id) : null;
     if (id && !t) return;
-    td.typing = { id: id || '', on: t ? t.on : date || tdDay(), text: t ? t.text : '' };
+    td.typing = { id: id || '', on: t ? t.on : date || tdDay(), text: t ? t.text : '', auto: !id && !!auto };
     td.month = null;
     render();
     const f = main.querySelector('.tdi');
@@ -488,7 +494,7 @@
     td.day = tp.on === Core.today() ? null : tp.on;          // then the day it went to
     const text = f ? f.value.trim() : '', t = tp.id ? (Store.todo().items || []).find(x => x.id === tp.id) : null;
     quiet = true;
-    if (save && text && !tp.id) Store.change(Core.newTodo(text, tp.on));
+    if (save && text && !tp.id) Store.change(Core.newTodo(text, tp.on, tp.auto));
     else if (save && text && t) {
       const op = { type: 'todoEdit', id: t.id };
       if (text !== t.text) op.text = text;
@@ -981,7 +987,7 @@
     const t = (Store.todo().items || []).find(x => x.id === el.dataset.todo);
     if (!t) return;
     const r = Core.repeatOf(Store.todo(), t);
-    openPop(el, `<div class="ph">to-do${r ? ' · every month, the ' + nth(r.day) : ''}${t.done ? ' · done ' + pretty(t.done.slice(0, 10)) + ' ' + t.done.slice(11) : ''}</div>` +
+    openPop(el, `<div class="ph">to-do${t.auto ? ' · for Claude: ' + (AUTO_SAYS[t.auto.s] || esc(t.auto.s)) + (t.auto.run ? ' · ' + esc(t.auto.run) : '') : ''}${r ? ' · every month, the ' + nth(r.day) : ''}${t.done ? ' · done ' + pretty(t.done.slice(0, 10)) + ' ' + t.done.slice(11) : ''}</div>` +
       `<input class="nm" value="${esc(t.text)}" aria-label="To-do" autocomplete="off">${dayChips(t.on)}` +
       `<div class="row end"><button class="btn small" data-pop="del">Delete</button>` +
       `<button class="btn small" data-pop="toggle">${t.done ? 'Mark not done' : 'Mark done'}</button>` +
@@ -1150,6 +1156,7 @@
     if (ds.ttick) return tickTodo(ds.ttick);
     if (ds.tedit && !(ev.ctrlKey || ev.altKey || ev.metaKey)) return startTodo(null, ds.tedit);
     if ('tnew' in ds) return startTodo(tdDay());
+    if ('tauto' in ds) return startTodo(tdDay(), null, true);
     if (ds.todo) return todoPop(el);
     if (ds.note) return journalPop(el, ds.ndate, ds.note);
     if (ds.hrow) return ev.ctrlKey || ev.altKey || ev.metaKey ? healthNotePop(el) : null;
