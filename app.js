@@ -1078,7 +1078,7 @@
     });
   }
 
-  // A name: edit it in place (Enter saves; emoji welcome), or archive the row.
+  // A name: edit it in place (Enter saves; emoji welcome), or remove the row (status 'removed', history kept).
   function namePop(el) {
     const { info: id, list } = el.dataset, item = Core.find(listOf(Store.config(), list), id);
     const which = list === 'supps' ? 'supplements' : 'tasks';
@@ -1094,7 +1094,7 @@
     openPop(el, `<input class="nm" value="${esc(item.name)}" aria-label="Name" autocomplete="off" autocapitalize="off">` +
       '<div class="row end"><button class="btn small" data-pop="up" aria-label="Move up">↑</button>' +
       '<button class="btn small" data-pop="down" aria-label="Move down">↓</button>' +
-      '<span class="grow"></span><button class="btn small" data-pop="archive">Archive</button></div>', {
+      '<span class="grow"></span><button class="btn small" data-pop="archive">Remove</button></div>', {
       save: () => {
         const name = pop.querySelector('input').value.trim();
         if (name && name !== item.name) Store.change({ type: 'rename', list: which, id, name });
@@ -1102,7 +1102,7 @@
       up: () => move(-1),
       down: () => move(1),
       archive: () => {
-        Store.change({ type: 'status', list: which, id, date: Core.today(), status: 'archived' });
+        Store.change({ type: 'status', list: which, id, date: Core.today(), status: 'removed' });
         closePop(false);
       },
     });
