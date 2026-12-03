@@ -920,6 +920,11 @@
   }
 
   const grow = ta => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 2 + 'px'; };
+  // A note field (the gym's notes): one line at rest, unfolded to all its lines while it's typed in (his ask
+  // 2026-12-03); past half the screen it scrolls (CSS max-height). Shift+Enter: a new line; Enter: done.
+  document.addEventListener('focusin', ev => { if (ev.target.matches && ev.target.matches('textarea.unfold')) grow(ev.target); });
+  document.addEventListener('input', ev => { if (ev.target.matches && ev.target.matches('textarea.unfold')) grow(ev.target); });
+  document.addEventListener('focusout', ev => { if (ev.target.matches && ev.target.matches('textarea.unfold')) { ev.target.style.height = ''; ev.target.scrollTop = 0; } });
 
   function notePop(el) {
     const { id, list, date } = el.dataset, data = Store.data();
@@ -1442,7 +1447,7 @@
     return sheetHead(`gym · ${pretty(gym.date)}`) +
       ex.map(e => `<button class="exrow" data-ex="${esc(e.name)}">${esc(e.name)}<small>${esc(fmtSets(e.sets))}${e.note ? ' · ' + esc(e.note) : ''}</small></button>`).join('') +
       '<button class="btn wide primary big" data-g="pick">+ exercise</button>' +
-      `<label>note<input id="gnote" value="${esc(g && g.note)}"></label>` +
+      `<label>note<textarea id="gnote" class="unfold" rows="1">${esc(g && g.note)}</textarea></label>` +
       (!g ? '<button class="btn wide" data-g="went">Went, no details</button>' : !ex.length ? '<button class="btn wide" data-g="notgym">Not a gym day</button>' : '');
   }
 
@@ -1573,7 +1578,7 @@
       `<div class="wheels"><div class="wband"></div>${wheel('kg', kgList(gym.ex, next[0]), next[0], 'kg')}${wheel('reps', repsList(next[1]), next[1], unitOf(gym.ex).trim())}</div>` +
       `<button class="btn wide primary big" data-g="addset">Add set ${sets.length + 1}</button>` +
       `<div class="exyt">${ytForm(gym.ex)}</div>` +
-      (sets.length ? `<label>note<input id="exnote" value="${esc(e.note)}"></label>` : '') +
+      (sets.length ? `<label>note<textarea id="exnote" class="unfold" rows="1">${esc(e.note)}</textarea></label>` : '') +
       // the how-to, folded, at the very bottom (2026-12-01: "way too extensive" above the chart); stays as it was
       // left while this exercise is open
       (how ? `<details class="exhow"${gym.howOpen ? ' open' : ''}><summary>how to</summary><p class="small how">${esc(how)}</p></details>` : '');
@@ -2062,7 +2067,7 @@
     const id = ev.target.id;
     if (id === 'search' && gym.search.trim()) { const first = $('#picklist .pk:not(.new)') || $('#picklist .pk.new'); if (first) first.click(); }
     else if (ev.target.dataset.wt) wheelTyped(ev.target);
-    else if (id === 'gnote' || id === 'exnote') ev.target.blur();
+    else if ((id === 'gnote' || id === 'exnote') && !ev.shiftKey) { ev.preventDefault(); ev.target.blur(); }
   });
 
   // ---- Keeping it current

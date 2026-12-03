@@ -267,7 +267,7 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 .jadd[hidden], .dtext[hidden] { display: none; }
 @media (hover: hover) { .jadd:hover { border-color: #5a5e66; color: var(--text); } }
 .dtext {
-  display: block; resize: none; overflow: hidden; min-height: 44px; line-height: 1.5; margin: 2px 0 6px;
+  display: block; resize: none; overflow: hidden auto; min-height: 44px; max-height: 50dvh; line-height: 1.5; margin: 2px 0 6px;
   background: #1e2024; border: 1px solid #34373d; border-radius: 0; font-size: 15px;
 }
 .dtext:focus { border-color: #5a5e66; background: #202226; }
@@ -281,7 +281,7 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 #pop { padding: 10px 12px 12px; }
 #pop.show { opacity: 1; transform: none; }
 #pop[hidden] { display: none; }
-#pop textarea { resize: none; overflow: hidden; min-height: 40px; margin-top: 6px; }
+#pop textarea { resize: none; overflow: hidden auto; min-height: 40px; max-height: 50dvh; margin-top: 6px; }
 .ph { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 #pop input.nm { font-size: 16px; margin-top: 6px; }
 #pop input.dose { margin-top: 8px; width: 50%; }
@@ -318,7 +318,10 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
 }
 .sh { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 15px; color: var(--muted); }
 #sheet label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; }
-#sheet label input { margin-top: 4px; }
+#sheet label input, #sheet label textarea { margin-top: 4px; }
+/* a note: one line at rest (the start of it), all its lines while typed in (app.js grow); long ones scroll */
+textarea.unfold { display: block; resize: none; overflow: hidden; padding-top: 0; padding-bottom: 0; line-height: calc(1.4em + 18px); height: calc(1.4em + 20px); }
+textarea.unfold:focus { overflow-y: auto; max-height: 50dvh; padding-top: 9px; padding-bottom: 9px; line-height: 1.4; }
 #sheet label.check { display: flex; gap: 10px; align-items: center; color: var(--text); font-size: 14px; margin-top: 16px; }
 #sheet label.check input { width: auto; margin: 0; accent-color: var(--primary-line); }
 .arow { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
