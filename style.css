@@ -131,11 +131,11 @@ main { padding: 4px 12px calc(env(safe-area-inset-bottom) + 24px); max-width: 12
   content: ''; position: absolute; left: 30%; right: 30%; top: 50%; height: 2px; margin-top: -1px;
   border-radius: 0; background: #4a4d54;
 }
-.sq.s-missed::before, .sq.s-flag::before {
+/* a missed day: just the empty square (the red dot went 2026-12-03, his ask); done against its rule: a dark dot */
+.sq.s-flag::before {
   content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
-  background: rgba(255, 92, 92, .75);
+  background: #2a1714;
 }
-.sq.s-flag::before { background: #2a1714; }
 /* a powder's dose on its box: the number in the middle, dark on the color, as big as the box allows */
 .sq.dz b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-size: max(13px, calc(var(--cell) * .54)); font-weight: 700; letter-spacing: -.6px; color: rgba(12, 13, 16, .82);
