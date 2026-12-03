@@ -531,3 +531,43 @@ textarea.unfold:focus { overflow-y: auto; max-height: 50dvh; padding-top: 9px; p
 .card.folded.ledger .lrow:not(.head), .card.folded .tcol { display: none; }
 .card.folded .th, .card.folded .tdtitle { margin-bottom: 0; }
 .card.folded { padding-bottom: 10px; }
+
+/* the today list (2026-12-03, his pick "A"): one list, a row opens in place under its name; plain fields, no month */
+.tkt { display: flex; justify-content: space-between; align-items: baseline; }
+.tkcount { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tdbar.tk { display: block; height: auto; }
+.tk .tkh { position: relative; display: flex; align-items: center; min-height: 32px; }
+.tdc .tk .tdw { height: auto; min-height: 32px; }
+.tdc .tk.open .tdw { white-space: normal; padding-top: 6px; padding-bottom: 6px; color: var(--ink); }
+.tdc .tk.did .tdw { color: var(--dim); }
+.tk .tkh .tdx { height: 32px; }
+.tkbx { position: relative; flex: none; display: flex; width: 38px; justify-content: center; --cell: 14px; }
+.tkbx .sq { width: 18px; height: 18px; }
+.tkr, .tkd { position: relative; color: var(--faint); padding-right: 6px; font-size: 12px; }
+.tk.open { box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px rgba(227, 227, 229, .18); }
+.tkb { padding: 0 10px 10px 13px; }
+.tkl { color: var(--faint); font-size: 11.5px; margin: 10px 0 4px; }
+.tkb .tkl:first-child { margin-top: 2px; }
+#main .tkb input.tkin, #main .tkb textarea.tkta { width: 100%; font: inherit; font-size: 16px; padding: 6px 9px; background: #141518; border: 1px solid var(--line); color: var(--ink); }
+#main .tkb textarea.tkta { resize: none; overflow: hidden; min-height: 36px; max-height: 50vh; overflow-y: auto; line-height: 1.4; }
+.tkb .chips { margin-top: 0; gap: 5px; }
+.tdc .tkb .chip { padding: 4px 10px; font-size: 13px; color: var(--dim); box-shadow: inset 0 0 0 1px var(--line); }
+.tdc .tkb .chip.on { color: var(--ink); box-shadow: inset 0 0 0 1px var(--amb); }
+.tdc .tkb .chip[style*="--gc"].on { box-shadow: inset 0 0 0 1px var(--gc); }
+.tdc .tkb .tkother { position: relative; cursor: pointer; }
+#main .tkb .tkother input.tkdp { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.tkother input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.tkinfo { color: var(--dim); font-size: 13px; }
+.tkhist { display: flex; flex-wrap: wrap; gap: 3px; --cell: 14px; }
+.tkhist .sq { width: 14px; height: 14px; }
+.tkacts { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.tkmeta { flex: 1; min-width: 0; color: var(--faint); font-size: 12px; }
+.tkopts { flex: 1; }
+.tdc .tkrm { color: var(--faint); font-size: 12.5px; padding: 4px 2px; }
+.tdc .tkrm:hover { color: var(--dim); }
+.tdc .tkform .btn { color: #dfe; padding: 5px 16px; background: var(--primary); box-shadow: inset 0 0 0 1px var(--primary-line); }
+.tdc .tknew { width: 100%; }
+.tkgone { display: flex; justify-content: space-between; align-items: center; min-height: 30px; padding: 0 10px; color: var(--faint); font-size: 12.5px; box-shadow: inset 0 0 0 1px rgba(227, 227, 229, .14); }
+.tdc .tkgone button { color: var(--amb); padding: 4px 0 4px 10px; }
+.tksub { color: var(--dim); font-size: 11.5px; letter-spacing: .5px; text-transform: uppercase; margin: 14px 0 0; }
+.tkday { color: var(--faint); font-size: 12px; margin: 4px 0 -1px; }

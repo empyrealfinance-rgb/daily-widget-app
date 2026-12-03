@@ -63,7 +63,7 @@
     const supps = Core.suppRows(cfg, data, dates, now);
     const health = healthRows(data, dates, now);
     const cards = {
-      todo: todoCard(now), goals: goalsCard(cfg, data, now), screen: screenCard(data, now), today: todayCard(data, now), gym: gymCard(data, now),
+      todo: todoCard(cfg, data, now), screen: screenCard(data, now), today: todayCard(data, now), gym: gymCard(data, now),
       health: health.length ? ledger('health', health, dates, L) : '', journal: journalCard(data, now),
       tasks: ledger('tasks', tasks, dates, L), supps: supps.length ? ledger('supps', supps, dates, L) : '',
     };
@@ -77,7 +77,7 @@
     homeKeeper.disconnect();
     main.querySelectorAll('.ledger .scroller').forEach(sc => homeKeeper.observe(sc));
     fade();
-    main.querySelectorAll('.dtext').forEach(grow);
+    main.querySelectorAll('.dtext, .tk.open .tkta').forEach(grow);
   }
 
   function renderStatus() {
@@ -315,7 +315,7 @@
   // the rest can be archived"): to-do, gym, screen time, journal; today and health in the archive (config cardsHidden).
   // A new key, so the order dragged before (prefs.pageCards) doesn't keep the old one.
   // 2026-12-01 (his ask): gym right under the to-dos, above goals; moved there once on every device (prefs.gymUp)
-  const CARDS = ['todo', 'gym', 'goals', 'screen', 'journal', 'today', 'health'];
+  const CARDS = ['todo', 'gym', 'screen', 'journal', 'today', 'health'];      // (goals: in the today list since 2026-12-03)
   if (!prefs.gymUp) {
     const o = (prefs.pageOrder || []).filter(k => k !== 'gym'), i = o.indexOf('todo');
     if (o.length) { o.splice(i + 1, 0, 'gym'); prefs.pageOrder = o; }
@@ -384,305 +384,363 @@
   addEventListener('pointercancel', ev => { if (drag && ev.pointerId === drag.id) endDrag(drag.on); });
   addEventListener('touchmove', ev => { if (drag && drag.on) ev.preventDefault(); }, { passive: false });
 
-  // ---- To-dos (2026-11-02: the desk widget's look, his ask): from the top, the month (when ▦ opens it, or while
-  // typing a to-do), today and the next two days as meters (how many to-dos, filling as they're done; ▦ beside
-  // them), then the day's open to-dos as bars and the dashed bar. A bar: the day's color at its edge (today
-  // amber, other days blue); its box ticks it: it fills with its color, stays a moment, fades out, gone (ticked again
-  // meanwhile: undone); its words change it in place, its day picked in the month. The dashed bar: a new one for
-  // the day shown (another: tap it in the month). Hold / right-click a to-do: its card (done, delete). A monthly one
-  // still to come: faint, ↻. Consolas, the widget's colors (Core.todoDays counts for both).
+  // ---- Today (2026-12-03, his pick "A" of three drafts: "simpler and actually functional, less buggy"; until then a
+  // month over the to-dos, three day meters, ↑ ↓ moving a to-do's day while typing, and a goals card of its own).
+  // One list. On top what's due today: the tracked tasks (config tasks due today, the box is today's), the
+  // supplements, the to-dos for today and the open ones from earlier days ("‹ Wed"); under LATER the to-dos for days to
+  // come and the tracked tasks due another day, by day. A tap on a name opens it right there, one at a time: its name
+  // and description as plain text fields (arrows, Home, End move the caret; only a day chip changes the day), how
+  // often (once / daily / weekly), its day, the last three weeks of a tracked one, its goal, remove. Nothing opens
+  // above it, so the page doesn't jump. "+ new" opens the same fields at the end of today's list. Remove: off every
+  // screen, "removed · undo" for a few seconds; a to-do is deleted, a task or supplement gets status 'removed' (its
+  // history stays; Claude brings it back on request). Goals' steps (to-dos with goal) and practices (tasks with goal)
+  // are rows like any other; the goal is a chip in the open view. A to-do: once (todo.json); daily / weekly: a task.
   const AMB = '#FFB547', BLU = '#2E7BFF', FADE_MS = 2300;
-  // the day shown (null = today), the month open, which month, the to-do being typed { id ('' = new), on, text }, the
-  // ticked ones fading out (id -> when)
-  const td = { day: null, open: false, month: null, typing: null, fading: new Map() };
-  const tdDay = () => td.day || Core.today();
-  const dayLabel = d => `${WD[Core.weekday(d)].toUpperCase()} ${+d.slice(8)}`;
-  const monthStart = m => { const d = m + '-01'; return Core.addDays(d, -((Core.weekday(d) + 6) % 7)); };
+  // open: the row open ('d:<to-do id>', 't:<task id>', 's:<supplement id>'); form: the new one being written; removed:
+  // the last one removed, for its undo; fading: ticked to-dos fading out (id -> when)
+  const tk = { open: null, form: null, removed: null, fading: new Map() };
   const late = (d, now) => '‹ ' + (Core.diffDays(d, now) < 7 ? WD[Core.weekday(d)] : `${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`);
+  const dayWord = d => {
+    const n = Core.diffDays(Core.today(), d);
+    return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 1 && n < 7 ? WD[Core.weekday(d)] : `${WD[Core.weekday(d)]} ${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`;
+  };
+  const todoItems = () => Store.todo().items || [];
+  const findTodo = id => todoItems().find(x => x.id === id);
+  const activeOf = (list, now) => (list || []).filter(t => Core.statusOn(t, now) === 'active');
+  const WDS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  const goalColor = gid => { const cfg = Store.config(), g = Core.find(cfg.goals, gid), s = g && Core.find(cfg.spheres, g.sphere); return (s && s.color) || ''; };
+  // the next day a tracked task is due (a weekly one on another day), or '' within 8 weeks
+  function nextDue(t, now) { for (let i = 0; i < 56; i++) { const d = Core.addDays(now, i); if (Core.windowOf(t, d)) return d; } return ''; }
 
-  function todoCard(now) {
-    const sel = tdDay(), tp = td.typing, picked = tp ? tp.on : sel, soon = Core.addDays(now, 2), color = sel === now ? AMB : BLU;
-    const v = Core.todoDays(Store.todo(), now, sel, sel < now ? sel : now, sel > soon ? sel : soon);
-    const bar = t => {
-      if (t.coming) return `<div class="tdbar rep" style="--c:${color}"><span class="tdw">${esc(t.text)}</span><span class="tdr">↻</span></div>`;
-      if (tp && tp.id === t.id) return typingBar();
-      const f = td.fading.get(t.id), was = !t.done && t.on < now && sel === now ? `<span class="tdlate">${late(t.on, now)}</span>` : '';
-      return `<div class="tdbar${f ? ' gone' : ''}" style="--c:${color}${f ? `;--d:${f - Date.now()}ms` : ''}">` +
-        `<button class="tdw" data-tedit="${t.id}" data-todo="${t.id}">${esc(t.text)}</button>${autoChip(t)}${was}` +
-        `<button class="tdx" data-ttick="${t.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button></div>`;
-    };
-    const meter = (d, i) => {
-      const c = v.days[d] || [0, 0, 0];
-      return `<button class="tdmt${d === picked ? ' sel' : ''}" data-tpick="${d}" style="--c:${i ? BLU : AMB};--f:${c[0] ? Math.round(c[1] / c[0] * 100) : 0}%">` +
-        `<span>${dayLabel(d)}</span><b>${c[0]}</b></button>`;
-    };
-    const list = v.list.filter(t => !t.done || td.fading.has(t.id));
-    // (the page grows downward, so the mirror of the widget's order: the month and the days on top stay put, a longer
-    // or shorter list only moves what's under it)
-    return `<section class="card tdc" data-card="todo"><div class="tdtitle"><span class="title grip">to-do</span></div>` +
-      (td.open || tp ? monthBlock(now, picked) : '') +
-      `<div class="td3">${[now, Core.addDays(now, 1), soon].map(meter).join('')}` +
-      `<button class="tdgb${td.open || tp ? ' on' : ''}" data-tgrid aria-label="Month">▦</button></div>` +
-      `<div class="tdlist">${list.map(bar).join('')}` +
-      (tp && !tp.id ? typingBar() : `<div class="tdnews"><button class="tdnew" data-tnew>+ new${sel !== now ? ' for ' + WD[Core.weekday(sel)] + ' ' + +sel.slice(8) : ''}</button>` +
-        '<button class="tdnew auto" data-tauto>+ for Claude</button></div>') +
-      '</div></section>';
-  }
-  // the month: six weeks whatever the month (the same height, so ‹ › stay put); today outlined, the day picked
-  // filled, a stripe under a day with something to do
-  function monthBlock(now, picked) {
-    const m = td.month || picked.slice(0, 7), first = monthStart(m), days = Core.todoDays(Store.todo(), now, '', first, Core.addDays(first, 41)).days;
-    let cells = '';
-    for (let i = 0; i < 42; i++) {
-      const d = Core.addDays(first, i), c = days[d];
-      cells += `<button class="tdc1${d.slice(0, 7) !== m || d < now ? ' out' : ''}${d === now ? ' today' : ''}${d === picked ? ' sel' : ''}` +
-        `${c && c[2] && d >= now ? ' has' : ''}" data-tpick="${d}">${+d.slice(8)}</button>`;
+  function todoCard(cfg, data, now) {
+    const tasks = activeOf(cfg.tasks, now), supps = activeOf(cfg.supplements, now);
+    const due = tasks.filter(t => Core.windowOf(t, now)), notDue = tasks.filter(t => !Core.windowOf(t, now));
+    const items = todoItems().filter(t => !t.done || tk.fading.has(t.id));
+    const byStamp = (a, b) => ((a.on + (a.t || '')) < (b.on + (b.t || '')) ? -1 : 1);
+    const nowTodos = items.filter(t => t.on <= now).sort(byStamp), laterTodos = items.filter(t => t.on > now);
+    const taken = s => !!(Core.suppOf(s, data, now) || {}).taken;
+    const nDue = due.length + supps.length + nowTodos.length;
+    const nDone = due.filter(t => Core.isDone(t, data, now)).length + supps.filter(taken).length + nowTodos.filter(t => tk.fading.has(t.id)).length;
+    let html = due.map(t => taskRow(t, cfg, data, now, '')).join('') + supps.map(s => suppRow(s, data, now)).join('') +
+      nowTodos.map(t => todoRow(t, now)).join('') + removedLine() + (tk.form ? newForm() : '<button class="tdnew tknew" data-tknew>+ new</button>');
+    const later = laterTodos.map(t => [t.on, t.on + (t.t || ''), () => todoRow(t, now)])
+      .concat(notDue.map(t => { const d = nextDue(t, now); return [d, d || '9', () => taskRow(t, cfg, data, now, d)]; }))
+      .sort((a, b) => (a[1] < b[1] ? -1 : 1));
+    if (later.length) {
+      html += '<div class="tksub">later</div>';
+      let last = null;
+      for (const [d, , rowOf] of later) {
+        if (d !== last) { html += `<div class="tkday">${d ? dayWord(d) : 'not soon'}</div>`; last = d; }
+        html += rowOf();
+      }
     }
-    return `<div class="tdmon"><div class="tdmh"><span>${MONTHS_LONG[+m.slice(5) - 1].toUpperCase()} ${m.slice(0, 4)}</span>` +
-      '<button class="tdar" data-tmon="-1" aria-label="Earlier month">‹</button><button class="tdar" data-tmon="1" aria-label="Later month">›</button></div>' +
-      `<div class="tdgrid">${'MTWTFSS'.split('').map(l => `<span class="tdl">${l}</span>`).join('')}${cells}</div></div>`;
+    return `<section class="card tdc tkc" data-card="todo"><div class="tdtitle tkt"><span class="title grip">today</span>` +
+      `<span class="tkcount">${nDone}/${nDue}</span></div><div class="tdlist">${html}</div></section>`;
   }
-  function typingBar() {
-    const tp = td.typing;
-    return `<div class="tdbar typing${tp.auto ? ' auto' : ''}" style="--c:${tp.on === Core.today() ? AMB : BLU}"><input class="tdi" value="${esc(tp.text)}" ` +
-      `aria-label="${tp.auto ? 'To-do for Claude' : 'To-do'}" autocomplete="off" enterkeyhint="done">${tp.auto ? '<span class="tdauto">Claude</span>' : ''}<span class="tdday">${dayLabel(tp.on)}</span></div>`;
+
+  // A row: the name (a tap opens it), a few words, its box; open: its fields under it
+  function tkRow(key, color, name, tags, boxHtml, cls, style) {
+    const open = tk.open === key;
+    return `<div class="tdbar tk${open ? ' open' : ''}${cls || ''}" style="--c:${color}${style || ''}"><div class="tkh">` +
+      `<button class="tdw" data-tko="${key}" data-todo="${key}">${esc(name)}</button>${tags}${boxHtml}</div>${open ? openBody(key) : ''}</div>`;
   }
+  function todoRow(t, now) {
+    const f = tk.fading.get(t.id), color = (t.goal && goalColor(t.goal)) || (t.on <= now ? AMB : BLU);
+    const tags = autoChip(t) + (!t.done && t.on < now ? `<span class="tdlate">${late(t.on, now)}</span>` : '') + (t.desc ? '<span class="tkd">≡</span>' : '');
+    return tkRow('d:' + t.id, color, t.text, tags, `<button class="tdx" data-ttick="${t.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button>`,
+      f ? ' gone' : '', f ? `;--d:${f - Date.now()}ms` : '');
+  }
+  function taskRow(t, cfg, data, now, later) {
+    const e = Core.entryOf(t, data, now), h = later ? '' : Core.hint(t, data, now), c = colorOf(t);
+    const tags = (h ? `<span class="tdlate">${esc(h)}</span>` : '') + (t.desc ? '<span class="tkd">≡</span>' : '') + '<span class="tkr">↻</span>';
+    const bx = later ? '<span class="tkbx"></span>' :
+      `<span class="tkbx">${box({ id: t.id }, { date: now, state: Core.cell(t, data, now, now, cfg), note: (e && e.note) || '' }, 'tasks', c)}</span>`;
+    return tkRow('t:' + t.id, c, t.name, tags, bx, !later && Core.isDone(t, data, now) ? ' did' : '');
+  }
+  function suppRow(s, data, now) {
+    const e = Core.suppOf(s, data, now), on = !!(e && e.taken);
+    const cl = { date: now, state: on ? 'done' : 'todo', note: (e && e.note) || '', dose: (e && e.dose) || '' };
+    return tkRow('s:' + s.id, colorOf(s), s.name, s.dose ? `<span class="tdlate">${esc(s.dose)}</span>` : '',
+      `<span class="tkbx">${box({ id: s.id, powder: s.powder }, cl, 'supps', colorOf(s))}</span>`, on ? ' did' : '');
+  }
+  const removedLine = () => (tk.removed ? `<div class="tkgone"><span>removed · ${esc(tk.removed.label)}</span><button data-tkundo>undo</button></div>` : '');
   // A to-do for Claude: where its session is (Core.newTodo; the "Auto tasks" chat moves it on)
   const AUTO_SAYS = { new: 'queued', working: 'working', ready: 'drafts ready', ask: 'needs you' };
   function autoChip(t) {
     return t.auto && !t.done ? `<span class="tdauto s-${esc(t.auto.s)}">${AUTO_SAYS[t.auto.s] || esc(t.auto.s)}</span>` : '';
   }
 
-  // A day (in the month or the three): its to-dos. Typing a new one: the day it's for, and that day's to-dos show
-  // above it (the words and the focus stay); nothing typed yet: just a day to look at, the month stays. Changing
-  // one: its day (only the marks change).
-  function pickTodoDay(d) {
-    const now = Core.today(), f = main.querySelector('.tdi'), words = f ? f.value : '';
-    if (td.typing && !td.typing.id && !words.trim()) { endTodo(false); td.open = true; }
-    if (!td.typing) { td.day = d === now ? null : d; return render(); }
-    td.typing.on = d;
-    if (!td.typing.id) {
-      td.typing.text = words; td.day = d === now ? null : d;
-      render();
-      const g = main.querySelector('.tdi');
-      if (g) { g.focus(); g.setSelectionRange(g.value.length, g.value.length); }
-      return;
+  // ---- The open row and the new one: the same fields
+  const lbl = s => `<div class="tkl">${s}</div>`;
+  const chip = (on, attrs, text) => `<button class="chip${on ? ' on' : ''}" ${attrs}>${text}</button>`;
+  const kindChips = (key, sel) => '<div class="chips">' + ['once', 'daily', 'weekly'].map(k => chip(k === sel, `data-k="${key}" data-tkk="${k}"`, k)).join('') + '</div>';
+  function dayChipsTk(key, sel) {
+    const now = Core.today();
+    let out = '<div class="chips">';
+    for (let i = 0; i < 7; i++) { const d = Core.addDays(now, i); out += chip(d === sel, `data-k="${key}" data-tkday="${d}"`, i === 0 ? 'today' : i === 1 ? 'tomorrow' : WD[Core.weekday(d)]); }
+    const far = sel && sel > Core.addDays(now, 6);
+    return out + `<label class="chip tkother${far ? ' on' : ''}">${far ? dayWord(sel) : 'other day'}<input type="date" class="tkdp" data-k="${key}" value="${far ? sel : ''}" aria-label="Another day"></label></div>`;
+  }
+  const wdChips = (key, day) => { const sel = typeof day === 'string' ? [day] : day || []; return '<div class="chips">' + WDS.map(w => chip(sel.includes(w), `data-k="${key}" data-tkwd="${w}"`, w)).join('') + '</div>'; };
+  function goalChips(key, sel) {
+    const cfg = Store.config(), now = Core.today(), gs = activeOf(cfg.goals, now);
+    if (!gs.length) return '';
+    return lbl('goal') + '<div class="chips">' + chip(!sel, `data-k="${key}" data-tkgoal=""`, 'none') +
+      gs.map(g => chip(g.id === sel, `data-k="${key}" data-tkgoal="${g.id}" style="--gc:${goalColor(g.id) || 'var(--muted)'}"`, esc(g.name))).join('') + '</div>';
+  }
+  // what a tracked task's kind is in the three words, or null for the special ones (gym, a fast, n times a week...)
+  const plainKind = t => (t.kind === 'daily' ? 'daily' : t.kind === 'weekly' && !(t.weeks > 1) && (typeof t.day === 'string' || (t.day || []).length === 1) ? 'weekly' : null);
+  function kindWords(t) {
+    const days = [].concat(t.day || []).join(' / ');
+    return { gym: `gym · ${t.perWeek || ''} a week`, week: `${t.perWeek} times a week`, record: 'when it happens', cardio: 'cardio, from the heart rate',
+      every: `every ${t.days} days`, monthEnd: `the last ${t.days} days of the month`, weekly: (t.weeks > 1 ? `every ${t.weeks} weeks, ` : 'once, ') + days }[t.kind] || t.kind;
+  }
+  function history(item, list) {
+    const cfg = Store.config(), data = Store.data(), now = Core.today(), c = colorOf(item);
+    let out = '';
+    for (let i = -20; i <= 0; i++) {
+      const d = Core.addDays(now, i);
+      if (list === 'supps') { const e = Core.suppOf(item, data, d); out += box({ id: item.id, powder: item.powder }, { date: d, state: e && e.taken ? 'done' : 'open', note: (e && e.note) || '', dose: (e && e.dose) || '' }, 'supps', c); }
+      else { const e = Core.entryOf(item, data, d); out += box({ id: item.id }, { date: d, state: Core.cell(item, data, d, now, cfg), note: (e && e.note) || '' }, 'tasks', c); }
     }
-    main.querySelectorAll('[data-tpick]').forEach(b => b.classList.toggle('sel', b.dataset.tpick === d));
-    const bar = main.querySelector('.tdbar.typing');
-    if (bar) { bar.style.setProperty('--c', d === now ? AMB : BLU); bar.querySelector('.tdday').textContent = dayLabel(d); }
+    return `<div class="tkhist">${out}</div>`;
   }
-  function stepMonth(dir) {
-    td.month = Core.addDays((td.month || (td.typing ? td.typing.on : tdDay()).slice(0, 7)) + '-15', dir * 30).slice(0, 7);
-    const box = main.querySelector('.tdmon');
-    if (td.typing && box) box.outerHTML = monthBlock(Core.today(), td.typing.on); else render();
+  function openBody(key) {
+    const k = key[0], id = key.slice(2), cfg = Store.config();
+    const it = k === 'd' ? findTodo(id) : Core.find(k === 't' ? cfg.tasks : cfg.supplements, id);
+    if (!it) return '';
+    let h = `<div class="tkb">${lbl('name')}<input class="tkin" data-f="name" value="${esc(k === 'd' ? it.text : it.name)}" aria-label="Name" autocomplete="off" enterkeyhint="done">` +
+      `${lbl('description')}<textarea class="tkta" data-f="desc" rows="1" aria-label="Description">${esc(it.desc || '')}</textarea>`;
+    let meta = '';
+    if (k === 'd') {
+      const r = Core.repeatOf(Store.todo(), it);
+      h += lbl('how often') + kindChips(key, 'once') + lbl('day') + dayChipsTk(key, it.on) + goalChips(key, it.goal || '');
+      meta = [it.auto ? 'for Claude: ' + (AUTO_SAYS[it.auto.s] || esc(it.auto.s)) + (it.auto.run ? ' · ' + esc(it.auto.run) : '') : '',
+        r ? 'every month, the ' + nth(r.day) : '', it.t ? 'written ' + dayWord(it.on > Core.today() ? Core.today() : it.on).replace('today', '') + ' ' + it.t : ''].filter(Boolean).join(' · ');
+    } else if (k === 't') {
+      const pk = plainKind(it);
+      h += lbl('how often') + (pk ? kindChips(key, pk) : `<div class="tkinfo">${esc(kindWords(it))}</div>`);
+      if (pk === 'weekly') h += lbl('day') + wdChips(key, it.day);
+      h += lbl('last 3 weeks') + history(it, 'tasks') + goalChips(key, it.goal || '');
+    } else {
+      h += lbl('dose') + `<input class="tkin" data-f="dose" value="${esc(it.dose || '')}" aria-label="Dose" autocomplete="off" enterkeyhint="done">` + lbl('last 3 weeks') + history(it, 'supps');
+    }
+    return h + `<div class="tkacts"><span class="tkmeta">${meta}</span><button class="tkrm" data-tkrm="${key}">remove</button></div></div>`;
   }
-  // Typing in place: a new one (the dashed bar; a day to come's date in the ledgers: one for it) or one's words
-  function startTodo(date, id, auto) {
-    const t = id ? (Store.todo().items || []).find(x => x.id === id) : null;
-    if (id && !t) return;
-    td.typing = { id: id || '', on: t ? t.on : date || tdDay(), text: t ? t.text : '', auto: !id && !!auto };
-    td.month = null;
+  function newForm() {
+    const f = tk.form;
+    return `<div class="tdbar tk open tkform" style="--c:${f.auto ? '#9678FF' : AMB}"><div class="tkb">${lbl('new')}` +
+      `<input class="tkin tkfn" value="${esc(f.name)}" aria-label="Name" autocomplete="off" enterkeyhint="done">` + lbl('how often') + kindChips('new', f.kind) +
+      (f.kind === 'once' ? lbl('day') + dayChipsTk('new', f.on) : f.kind === 'weekly' ? lbl('day') + wdChips('new', f.day) : '') +
+      (f.showDesc ? lbl('description') + `<textarea class="tkta tkfd" rows="1" aria-label="Description">${esc(f.desc)}</textarea>` : '') +
+      `<div class="tkacts"><span class="chips tkopts">${f.showDesc ? '' : '<button class="chip" data-k="new" data-tkdesc>+ description</button>'}` +
+      (f.kind === 'once' ? chip(f.auto, 'data-k="new" data-tkauto', 'for Claude') : '') + '</span>' +
+      '<button class="tkrm" data-tkcancel>cancel</button><button class="btn small primary" data-tkadd>add</button></div></div></div>';
+  }
+
+  // ---- Changes
+  function readForm() {
+    const f = tk.form, n = main.querySelector('.tkfn'), d = main.querySelector('.tkfd');
+    if (!f) return;
+    if (n) f.name = n.value;
+    if (d) f.desc = d.value;
+  }
+  function renderForm(focusDesc) {
+    readForm();
+    const el = main.querySelector('.tkform');
+    if (!el) return render();
+    el.outerHTML = newForm();
+    const g = main.querySelector(focusDesc ? '.tkfd' : '.tkfn');
+    if (g) { if (g.tagName === 'TEXTAREA') grow(g); g.focus(); g.setSelectionRange(g.value.length, g.value.length); }
+  }
+  function startNew(on) {
+    commitOpen();
+    tk.open = null;
+    tk.form = { name: '', kind: 'once', on: on || Core.today(), day: WDS[(Core.weekday(Core.today()) + 6) % 7], desc: '', showDesc: false, auto: false, goal: '' };
     render();
-    const f = main.querySelector('.tdi');
-    if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
+    const n = main.querySelector('.tkfn');
+    if (n) { n.focus(); n.scrollIntoView({ block: 'nearest' }); }
   }
-  function endTodo(save) {
-    const tp = td.typing, f = main.querySelector('.tdi');
-    if (!tp) return;
-    td.typing = null;
-    td.day = tp.on === Core.today() ? null : tp.on;          // then the day it went to
-    const text = f ? f.value.trim() : '', t = tp.id ? (Store.todo().items || []).find(x => x.id === tp.id) : null;
+  function addNew() {
+    readForm();
+    const f = tk.form;
+    tk.form = null;
+    const name = f ? f.name.trim() : '';
+    if (name) {
+      const desc = f.desc.trim(), cfg = Store.config();
+      quiet = true;
+      if (f.kind === 'once') { const op = Core.newTodo(name, f.on, f.auto); if (desc) op.item.desc = desc; Store.change(op); }
+      else Store.change(Core.newItem(cfg, 'tasks', name, Object.assign({ kind: f.kind }, f.kind === 'weekly' ? { day: f.day } : {}, desc ? { desc } : {})));
+      quiet = false;
+    }
+    render();
+  }
+  // The open row's text fields, saved when they're left (or before any tap that redraws)
+  function commitOpen() {
+    const row = main.querySelector('.tk.open:not(.tkform)'), key = tk.open;
+    if (!row || !key) return;
+    const k = key[0], id = key.slice(2), cfg = Store.config(), val = f => { const el = row.querySelector(`[data-f="${f}"]`); return el ? el.value.trim() : null; };
+    const name = val('name'), desc = val('desc'), dose = val('dose');
     quiet = true;
-    if (save && text && !tp.id) Store.change(Core.newTodo(text, tp.on, tp.auto));
-    else if (save && text && t) {
-      const op = { type: 'todoEdit', id: t.id };
-      if (text !== t.text) op.text = text;
-      if (tp.on !== t.on) op.on = tp.on;
-      if (op.text || op.on) Store.change(op);
+    if (k === 'd') {
+      const t = findTodo(id);
+      if (t) { const op = { type: 'todoEdit', id }; if (name && name !== t.text) op.text = name; if (desc !== null && desc !== (t.desc || '')) op.desc = desc; if (op.text || op.desc !== undefined) Store.change(op); }
+    } else {
+      const list = k === 't' ? 'tasks' : 'supplements', it = Core.find(cfg[list], id);
+      if (it) {
+        if (name && name !== it.name) Store.change({ type: 'rename', list, id, name });
+        if (desc !== null && desc !== (it.desc || '')) Store.change({ type: 'set', list, id, field: 'desc', value: desc });
+        if (dose !== null && dose !== (it.dose || '')) Store.change({ type: 'set', list, id, field: 'dose', value: dose });
+      }
     }
     quiet = false;
+  }
+  function openRow(key) {
+    commitOpen();
+    if (tk.form) { readForm(); if (!tk.form.name.trim()) tk.form = null; }
+    tk.open = tk.open === key ? null : key;
     render();
   }
-  // Its box: done, the bar fills and fades out (FADE_MS), then the list closes up; again while it fades: undone
+  // a chip of the open row: how often, the day, the weekday, the goal
+  function changeOpen(key, ds) {
+    commitOpen();
+    const k = key[0], id = key.slice(2), cfg = Store.config(), now = Core.today();
+    if (k === 'd') {
+      const t = findTodo(id);
+      if (!t) return;
+      if (ds.tkday) Store.change({ type: 'todoEdit', id, on: ds.tkday });
+      else if (ds.tkgoal !== undefined) Store.change({ type: 'todoEdit', id, goal: ds.tkgoal });
+      else if (ds.tkk && ds.tkk !== 'once') {
+        // once -> tracked: the same words become a task (the to-do, never done, goes); one that was a task just before
+        // (from) is that task again, its history with it
+        const day = ds.tkk === 'weekly' ? WDS[(Core.weekday(now) + 6) % 7] : '', was = t.from && Core.find(cfg.tasks, t.from);
+        let tid;
+        if (was) {
+          tid = was.id;
+          const set = (field, value) => Store.change({ type: 'set', list: 'tasks', id: tid, field, value });
+          set('kind', ds.tkk); set('day', day); set('desc', t.desc || ''); set('goal', t.goal || '');
+          if (t.text !== was.name) Store.change({ type: 'rename', list: 'tasks', id: tid, name: t.text });
+          Store.change({ type: 'status', list: 'tasks', id: tid, date: now, status: 'active' });
+        } else {
+          const op = Core.newItem(cfg, 'tasks', t.text, Object.assign({ kind: ds.tkk }, day ? { day } : {}, t.desc ? { desc: t.desc } : {}, t.goal ? { goal: t.goal } : {}));
+          Store.change(op);
+          tid = op.item.id;
+        }
+        Store.change({ type: 'todoDel', id });
+        tk.open = 't:' + tid;
+      }
+    } else if (k === 't') {
+      const t = Core.find(cfg.tasks, id);
+      if (!t) return;
+      const set = (field, value) => Store.change({ type: 'set', list: 'tasks', id, field, value });
+      if (ds.tkwd) set('day', ds.tkwd);
+      else if (ds.tkgoal !== undefined) set('goal', ds.tkgoal);
+      else if (ds.tkk === 'daily') { set('kind', 'daily'); set('day', ''); }
+      else if (ds.tkk === 'weekly') { set('kind', 'weekly'); set('day', WDS[(Core.weekday(now) + 6) % 7]); }
+      else if (ds.tkk === 'once') {
+        // tracked -> once: a to-do for today; the task is removed (its ticks stay in the month files)
+        const op = Core.newTodo(t.name, now);
+        if (t.desc) op.item.desc = t.desc;
+        if (t.goal) op.item.goal = t.goal;
+        op.item.from = t.id;
+        Store.change(op);
+        Store.change({ type: 'status', list: 'tasks', id, date: now, status: 'removed' });
+        tk.open = 'd:' + op.item.id;
+      }
+    }
+    render();
+    const row = main.querySelector('.tk.open');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+  function removeRow(key) {
+    commitOpen();
+    const k = key[0], id = key.slice(2), cfg = Store.config(), now = Core.today();
+    clearTimeout(tk.removed && tk.removed.timer);
+    if (k === 'd') {
+      const t = findTodo(id);
+      if (!t) return;
+      tk.removed = { key, item: JSON.parse(JSON.stringify(t)), label: t.text };
+      Store.change({ type: 'todoDel', id });
+    } else {
+      const list = k === 't' ? 'tasks' : 'supplements', it = Core.find(cfg[list], id);
+      if (!it) return;
+      tk.removed = { key, list, id, label: it.name };
+      Store.change({ type: 'status', list, id, date: now, status: 'removed' });
+    }
+    tk.removed.label = tk.removed.label.length > 28 ? tk.removed.label.slice(0, 27) + '…' : tk.removed.label;
+    tk.open = null;
+    const r = tk.removed;
+    r.timer = setTimeout(() => { if (tk.removed === r) { tk.removed = null; if (typing() || !pop.hidden) deferred = true; else render(); } }, 6000);
+    render();
+  }
+  function undoRemove() {
+    const r = tk.removed;
+    if (!r) return;
+    clearTimeout(r.timer);
+    tk.removed = null;
+    if (r.item) Store.change({ type: 'todoAdd', item: r.item });
+    else Store.change({ type: 'status', list: r.list, id: r.id, date: Core.today(), status: 'active' });
+    tk.open = r.key;
+    render();
+  }
+  // A to-do's box: done, the bar fills and fades out (FADE_MS), then the list closes up; again while it fades: undone
   function tickTodo(id) {
-    const t = (Store.todo().items || []).find(x => x.id === id);
+    const t = findTodo(id);
     if (!t) return;
-    if (td.fading.has(id)) td.fading.delete(id);
+    if (tk.fading.has(id)) tk.fading.delete(id);
     else if (!t.done) {
       const t0 = Date.now();
-      td.fading.set(id, t0);
+      tk.fading.set(id, t0);
+      if (tk.open === 'd:' + id) tk.open = null;
       setTimeout(() => {
-        if (td.fading.get(id) !== t0) return;
-        td.fading.delete(id);
+        if (tk.fading.get(id) !== t0) return;
+        tk.fading.delete(id);
         if (typing() || !pop.hidden) deferred = true; else render();
       }, FADE_MS);
     }
     Store.change({ type: 'todoDone', id, done: t.done ? null : Core.stamp() });
   }
-  // ---- Goals (2026-11-26, his ask; the desk widget shows them under its to-dos). Since 2026-12-01 his pick "C" of three
-  // drafts ("the goals tab is confusing, showing all at once; I just want to add steps to the spheres of life to know
-  // what I need to do next, either one-off tasks or daily check boxes"): a line per sphere, its name in its color, its
-  // next step and the box that ticks it (no open step: its daily's box for today), "+N" for the steps after it. A tap
-  // on the line opens it (kept on this device, prefs.goalOpen): all its steps, its dailies with the week's boxes, "+ step"
-  // (once: a to-do; daily: a box each day) and "edit" (rename, archive). Goals stay in the data underneath, one per
-  // sphere as before (one is made with the sphere's name when a sphere has none); steps are to-dos with goal, dailies
-  // tasks with goal (Core.goalView).
-  const gl = { typing: null, edit: null };     // typing: { sphere, goal, id ('' = new), text, kind: once / daily }; edit: a sphere id, or '' for a new one
-  function goalsCard(cfg, data, now) {
-    const v = Core.goalView(cfg, Store.todo(), data, now), nw = innerWidth < 500 ? 1 : 4;      // weeks of boxes: a phone this week only
-    const dates = Core.span(Core.addDays(Core.monday(now), -7 * (nw - 1)), Core.addDays(Core.monday(now), 6));
-    const spheres = (cfg.spheres || []).filter(s => Core.statusOn(s, now) === 'active');
-    const head = `<div class="tdtitle gtitle"><span class="title grip">goals</span><button class="gedb" data-gsnew>+ sphere</button></div>`;
-    const byStamp = (a, b) => ((a.on + (a.t || '')) < (b.on + (b.t || '')) ? -1 : 1);
-    let out = '';
-    for (const s of spheres) {
-      const gs = v.filter(g => g.sphere.id === s.id), c = s.color || AMB, open = prefs.goalOpen === s.id;
-      const steps = gs.flatMap(g => g.steps).sort(byStamp), recent = gs.flatMap(g => g.recent.filter(x => td.fading.has(x.id)));
-      const prac = gs.flatMap(g => g.practices);
-      // the line: the next step and its box, else the daily not done today (else the first) and today's box
-      let next = '', tick = '';
-      if (steps.length) {
-        next = esc(steps[0].text) + (steps.length > 1 ? `<span class="gcnt">+${steps.length - 1}</span>` : '');
-        tick = `<button class="tdx" data-gtick="${steps[0].id}" aria-label="Done"></button>`;
-      } else if (prac.length) {
-        const p = prac.find(x => !x.done) || prac[0], e = Core.entryOf(p.task, data, now);
-        next = esc(p.task.name) + (p.hint ? `<span class="gcnt">${esc(p.hint)}</span>` : '');
-        tick = `<span class="glbox">${box({ id: p.task.id }, { date: now, state: Core.cell(p.task, data, now, now, cfg), note: (e && e.note) || '' }, 'tasks', c)}</span>`;
-      } else next = '<b class="gwhat">что дальше?</b>';
-      out += `<div class="gline${open ? ' on' : ''}" style="--c:${c}"><button class="gln" data-gopen="${s.id}"><span class="gnm">${esc(s.name)}</span>` +
-        `<span class="gnx">${next}</span></button>${tick}</div>`;
-      if (!open) continue;
-      // opened: every step, the dailies with their weeks, + step and edit
-      out += `<div class="gopen" style="--c:${c}"><div class="tdlist">`;
-      const typingHere = gl.typing && gl.typing.sphere === s.id;
-      for (const x of recent.concat(steps)) {
-        if (typingHere && gl.typing.id === x.id) { out += stepTyping(c); continue; }
-        const f = td.fading.get(x.id);
-        out += `<div class="tdbar${f ? ' gone' : ''}${x === steps[0] ? '' : ' later'}" style="--c:${c}${f ? `;--d:${f - Date.now()}ms` : ''}">` +
-          `<button class="tdw" data-gstep="${x.id}" data-todo="${x.id}">${esc(x.text)}</button>` +
-          `<button class="tdx" data-gtick="${x.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button></div>`;
-      }
-      for (const p of prac) {
-        const row = { id: p.task.id }, weeks = [];
-        for (let i = 0; i < dates.length; i += 7) weeks.push(dates.slice(i, i + 7));
-        const cells = weeks.map(w => `<span class="gwk">${w.map(d => {
-          const e = Core.entryOf(p.task, data, d);
-          return box(row, { date: d, state: Core.cell(p.task, data, d, now, cfg), note: (e && e.note) || '' }, 'tasks', c);
-        }).join('')}</span>`).join('');
-        out += `<div class="tdbar gprac${p.rest ? ' rest' : ''}" style="--c:${c}"><span class="tdw" title="${esc(p.task.how || '')}">${esc(p.task.name)}` +
-          `${p.hint ? `<span class="ghint">${esc(p.hint)}</span>` : ''}</span><span class="gsqs">${cells}</span></div>`;
-      }
-      if (typingHere && !gl.typing.id) out += stepTyping(c);
-      out += '</div>';
-      if (gl.edit === s.id) out += `<div class="gsedit"><input class="gsn" data-sid="${s.id}" value="${esc(s.name)}" aria-label="Sphere" autocomplete="off" enterkeyhint="done">` +
-        `<button class="gsarch" data-gsarch="${s.id}">archive</button></div>`;
-      else out += `<div class="gacts">${typingHere && !gl.typing.id ? '' : `<button class="tdnew" data-gnews="${s.id}">+ step</button>`}` +
-        `<button class="gedb" data-gsedit="${s.id}">edit</button></div>`;
-      out += '</div>';
-    }
-    if (gl.edit === '') out += `<div class="gsedit"><input class="gsn" data-sid="" value="" aria-label="New sphere" autocomplete="off" enterkeyhint="done"></div>`;
-    else if (!spheres.length) out += '<p class="muted small">No spheres yet: + sphere.</p>';
-    return `<section class="card tdc gc" data-card="goals">${head}${out}</section>`;
-  }
-  function stepTyping(c) {
-    const k = gl.typing.kind;
-    return `<div class="tdbar typing" style="--c:${c}"><input class="gdi" value="${esc(gl.typing.text)}" aria-label="что дальше?" autocomplete="off" enterkeyhint="done">` +
-      (gl.typing.id ? '' : `<button class="gk${k === 'once' ? ' on' : ''}" data-gkind="once">once</button><button class="gk${k === 'daily' ? ' on' : ''}" data-gkind="daily">daily</button>`) + '</div>';
-  }
-  // the goal a sphere's new steps go to: its first active one, or one made now with the sphere's name
-  function goalFor(sphere) {
-    const cfg = Store.config(), now = Core.today();
-    const g = (cfg.goals || []).find(x => x.sphere === sphere && Core.statusOn(x, now) === 'active');
-    if (g) return g.id;
-    const s = Core.find(cfg.spheres, sphere), op = Core.newItem(cfg, 'goals', (s && s.name) || 'goal', { sphere });
-    delete op.item.color;
-    Store.change(op);
-    return op.item.id;
-  }
-  function startStep(goal, id, sphere) {
-    const cfg = Store.config(), t = id ? (Store.todo().items || []).find(x => x.id === id) : null;
-    if (!sphere) { const g = Core.find(cfg.goals, goal || (t && t.goal)); sphere = g && g.sphere; }
-    if (!sphere) return;
-    if (prefs.goalOpen !== sphere) { prefs.goalOpen = sphere; savePrefs(); }
-    gl.edit = null;
-    gl.typing = { sphere, goal: goal || (t && t.goal) || '', id: id || '', text: t ? t.text : '', kind: 'once' };
-    render();
-    const f = main.querySelector('.gdi');
-    if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); }
-  }
-  function endStep(save) {
-    const tp = gl.typing, f = main.querySelector('.gdi');
-    if (!tp) return;
-    gl.typing = null;
-    const text = f ? f.value.trim() : '';
-    quiet = true;
-    if (save && text && !tp.id) {
-      const goal = tp.goal || goalFor(tp.sphere), cfg = Store.config(), s = Core.find(cfg.spheres, tp.sphere);
-      if (tp.kind === 'daily') Store.change(Core.newItem(cfg, 'tasks', text, { kind: 'daily', goal, color: (s && s.color) || '' }));
-      else Store.change(Core.newStep(goal, text));
-    } else if (save && text && text !== tp.text) Store.change({ type: 'todoEdit', id: tp.id, text });
-    quiet = false;
-    render();
-  }
-  // A step's box: like a to-do's; the sphere's last open one: the field for the next right away
-  function tickStep(id) {
-    const t = (Store.todo().items || []).find(x => x.id === id);
-    if (!t) return;
-    const ticking = !t.done && !td.fading.has(id);
-    tickTodo(id);
-    if (ticking && prefs.goalOpen && !(Store.todo().items || []).some(x => x.goal === t.goal && !x.done)) startStep(t.goal);
-  }
-  // A sphere: renamed (or made, from "+ sphere") when its field is left; archived with its goals, steps stay, dailies off
-  function endSphere(el, save) {
-    if (!el || el._done) return;
-    el._done = true;
-    const sid = el.dataset.sid, name = el.value.trim(), cfg = Store.config();
-    gl.edit = null;
-    if (save && name) {
-      if (!sid) {
-        const op = Core.newItem(cfg, 'spheres', name, {});
-        Store.change(op);
-        prefs.goalOpen = op.item.id;
-        savePrefs();
-      } else { const s = Core.find(cfg.spheres, sid); if (s && s.name !== name) Store.change({ type: 'rename', list: 'spheres', id: sid, name }); }
-    }
-    render();
-  }
-  function archiveSphere(sid) {
-    const cfg = Store.config(), now = Core.today(), arch = (list, id) => Store.change({ type: 'status', list, id, date: now, status: 'archived' });
-    const goals = (cfg.goals || []).filter(g => g.sphere === sid && Core.statusOn(g, now) === 'active').map(g => g.id);
-    arch('spheres', sid);
-    goals.forEach(g => arch('goals', g));
-    (cfg.tasks || []).filter(t => goals.includes(t.goal) && Core.statusOn(t, now) === 'active').forEach(t => arch('tasks', t.id));
-    gl.edit = null;
-    render();
-  }
-  function goalsTap(ds) {
-    if (ds.gopen) {
-      if (gl.typing) endStep(true);
-      prefs.goalOpen = prefs.goalOpen === ds.gopen ? null : ds.gopen;
-      gl.edit = null;
-      savePrefs();
-      return render(), true;
-    }
-    if (ds.gnews) return startStep(null, '', ds.gnews), true;
-    if (ds.gkind) {
-      if (gl.typing) { gl.typing.kind = ds.gkind; main.querySelectorAll('.gk').forEach(b => b.classList.toggle('on', b.dataset.gkind === ds.gkind)); }
-      const f = main.querySelector('.gdi');
-      if (f) f.focus();
+  // The today card's taps; true when it was one of them
+  function todayTap(ds) {
+    if (ds.tko) return openRow(ds.tko), true;
+    if (ds.ttick) return tickTodo(ds.ttick), true;
+    if ('tknew' in ds) return startNew(), true;
+    if ('tkundo' in ds) return undoRemove(), true;
+    if (ds.tkrm) return removeRow(ds.tkrm), true;
+    if ('tkadd' in ds) return addNew(), true;
+    if ('tkcancel' in ds) { tk.form = null; render(); return true; }
+    if (ds.k === 'new' && tk.form) {
+      readForm();
+      const f = tk.form;
+      if (ds.tkk) { f.kind = ds.tkk; if (f.kind !== 'once') f.auto = false; }
+      else if (ds.tkday) f.on = ds.tkday;
+      else if (ds.tkwd) f.day = ds.tkwd;
+      else if ('tkauto' in ds) f.auto = !f.auto;
+      else if ('tkdesc' in ds) { f.showDesc = true; renderForm(true); return true; }
+      renderForm();
       return true;
     }
-    if (ds.gsedit) { gl.edit = ds.gsedit; render(); const f = main.querySelector('.gsn'); if (f) f.focus(); return true; }
-    if (ds.gsarch) return archiveSphere(ds.gsarch), true;
-    if ('gsnew' in ds) { gl.edit = ''; render(); const f = main.querySelector('.gsn'); if (f) f.focus(); return true; }
+    if (ds.k && (ds.tkk || ds.tkday || ds.tkwd || ds.tkgoal !== undefined)) return changeOpen(ds.k, ds), true;
     return false;
   }
-
-  // while typing, a day, ‹ › or ▦ keeps the field's focus (and the phone's keyboard up)
-  main.addEventListener('pointerdown', ev => { if (td.typing && ev.target.closest('[data-tpick], [data-tmon], [data-tgrid]')) ev.preventDefault();
-    // the once / daily chips and a sphere's archive keep the field's focus (its leaving would save and redraw first)
-    if (ev.target.closest('[data-gkind], [data-gsarch]')) ev.preventDefault(); });
+  // while one of its fields has the focus, a tap on a button keeps it (so the tap lands before any redraw); the tap
+  // itself saves the fields first. The new one's chips keep the phone's keyboard up.
+  const tkField = () => { const a = document.activeElement; return a && a.matches && a.matches('.tkin, .tkta') ? a : null; };
+  main.addEventListener('pointerdown', ev => { if (tkField() && ev.target.closest('button')) ev.preventDefault(); });
+  main.addEventListener('change', ev => {
+    if (!ev.target.matches('.tkdp') || !ev.target.value) return;
+    const key = ev.target.dataset.k;
+    if (key === 'new' && tk.form) { tk.form.on = ev.target.value; renderForm(); } else changeOpen(key, { tkday: ev.target.value });
+  });
+  main.addEventListener('focusout', ev => { if (ev.target.matches('.tk.open:not(.tkform) .tkin, .tk.open:not(.tkform) .tkta')) commitOpen(); });
+  main.addEventListener('input', ev => { if (ev.target.matches('.tkta')) grow(ev.target); });
+  main.addEventListener('keydown', ev => {
+    const el = ev.target;
+    if (!el.matches('.tkin, .tkta')) return;
+    const inForm = !!el.closest('.tkform');
+    if (ev.key === 'Escape') { ev.preventDefault(); if (inForm) { tk.form = null; render(); } else { el.blur(); tk.open = null; render(); } }
+    else if (ev.key === 'Enter' && el.matches('.tkin')) { ev.preventDefault(); if (inForm) addNew(); else el.blur(); }
+  });
 
   // A box. A powder taken shows its dose on it, in the middle, dark on the color (his pick of three, 2026-10-21).
   function box(r, c, list, color) {
@@ -823,25 +881,9 @@
       ev.target.hidden = true;
       ev.target.previousElementSibling.hidden = false;
     }
-    if (ev.target.matches('.tdi')) endTodo(true);
-    if (ev.target.matches('.gdi')) endStep(true);
-    if (ev.target.matches('.gsn')) endSphere(ev.target, true);
   });
   main.addEventListener('keydown', ev => {
     if (ev.target.matches('.dtext') && ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); ev.target.blur(); }
-    if (ev.target.matches('.tdi') && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') && td.typing) {
-      ev.preventDefault();
-      pickTodoDay(Core.addDays(td.typing.on, ev.key === 'ArrowDown' ? 1 : -1));
-    }
-    if (ev.target.matches('.tdi') && (ev.key === 'Enter' || ev.key === 'Escape')) {
-      ev.preventDefault();
-      endTodo(ev.key === 'Enter');
-    }
-    if (ev.target.matches('.gsn') && (ev.key === 'Enter' || ev.key === 'Escape')) { ev.preventDefault(); endSphere(ev.target, ev.key === 'Enter'); }
-    if (ev.target.matches('.gdi') && (ev.key === 'Enter' || ev.key === 'Escape')) {
-      ev.preventDefault();
-      endStep(ev.key === 'Enter');
-    }
   });
 
   // ---- Taps
@@ -941,7 +983,7 @@
   }
 
   // A date: that day's journal, and a line to add (no time: written afterwards); a day to come: a to-do for it
-  const datePop = el => (el.dataset.day > Core.today() ? startTodo(el.dataset.day) : dayPop(el));
+  const datePop = el => (el.dataset.day > Core.today() ? startNew(el.dataset.day) : dayPop(el));
   function dayPop(el) {
     const date = el.dataset.day, notes = Core.dayNotes(Store.data(), date);
     openPop(el, `<div class="ph">${pretty(date)}</div>` +
@@ -986,33 +1028,6 @@
     });
   }
 
-  // A to-do's card (hold it, right-click, Ctrl+click): change the words or the day, Save; Mark done / not done;
-  // Delete. (Until 2026-11-02 the tick button said "Done", which read as "done changing": changes got ticked.)
-  function todoPop(el) {
-    const t = (Store.todo().items || []).find(x => x.id === el.dataset.todo);
-    if (!t) return;
-    const r = Core.repeatOf(Store.todo(), t);
-    openPop(el, `<div class="ph">to-do${t.auto ? ' · for Claude: ' + (AUTO_SAYS[t.auto.s] || esc(t.auto.s)) + (t.auto.run ? ' · ' + esc(t.auto.run) : '') : ''}${r ? ' · every month, the ' + nth(r.day) : ''}${t.done ? ' · done ' + pretty(t.done.slice(0, 10)) + ' ' + t.done.slice(11) : ''}</div>` +
-      `<input class="nm" value="${esc(t.text)}" aria-label="To-do" autocomplete="off">${dayChips(t.on)}` +
-      `<div class="row end"><button class="btn small" data-pop="del">Delete</button>` +
-      `<button class="btn small" data-pop="toggle">${t.done ? 'Mark not done' : 'Mark done'}</button>` +
-      `<button class="btn small primary" data-pop="ok">Save</button></div>`, {
-      save: () => {
-        const text = pop.querySelector('.nm').value.trim(), on = pickedDay(t.on), op = { type: 'todoEdit', id: t.id };
-        if (text && text !== t.text) op.text = text;
-        if (on !== t.on) op.on = on;
-        if (op.text || op.on) Store.change(op);
-      },
-      toggle: () => { closePop(true); Store.change({ type: 'todoDone', id: t.id, done: t.done ? null : Core.stamp() }); },
-      ok: () => closePop(true),
-      del: b => {
-        if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'Delete?'; return; }
-        Store.change({ type: 'todoDel', id: t.id });
-        closePop(false);
-      },
-      day: pickDay,
-    });
-  }
   const nth = n => n + (n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th');
   // The day chips: today, tomorrow, the rest of the coming week, and a date field for any day
   function dayChips(sel) {
@@ -1128,7 +1143,7 @@
   main.addEventListener('pointercancel', cancelPress);
 
   function longPress(el, x) {
-    if (el.dataset.todo) todoPop(el);
+    if (el.dataset.todo) openRow(el.dataset.todo);
     else if (el.dataset.hrow) healthNotePop(el);
     else if (el.matches('.dline')) momentPop(el, x);
     else if (el.matches('.sq')) notePop(el); else if (el.matches('.dh')) datePop(el); else namePop(el);
@@ -1152,17 +1167,10 @@
     if (press && press.long && press.el === el) { press = null; return; }
     press = null;
     const ds = el.dataset;
-    if (ds.tpick) return pickTodoDay(ds.tpick);
-    if (ds.tmon) return stepMonth(+ds.tmon);
-    if ('tgrid' in ds) { if (td.typing) { endTodo(true); td.open = true; } td.open = !td.open; td.month = null; return render(); }
-    if (ds.gtick) return tickStep(ds.gtick);
-    if (ds.gstep && !(ev.ctrlKey || ev.altKey || ev.metaKey)) { const t = (Store.todo().items || []).find(x => x.id === ds.gstep); return t && startStep(t.goal, t.id); }
-    if (goalsTap(ds)) return;
-    if (ds.ttick) return tickTodo(ds.ttick);
-    if (ds.tedit && !(ev.ctrlKey || ev.altKey || ev.metaKey)) return startTodo(null, ds.tedit);
-    if ('tnew' in ds) return startTodo(tdDay());
-    if ('tauto' in ds) return startTodo(tdDay(), null, true);
-    if (ds.todo) return todoPop(el);
+    // a field of the today list in focus: saved and left first (but a chip of the new one keeps it, and the keyboard)
+    const fld = tkField();
+    if (fld && !(fld.closest('.tkform') && el.closest('.tkform') && !('tkadd' in ds) && !('tkcancel' in ds))) { commitOpen(); fld.blur(); }
+    if (todayTap(ds)) return;
     if (ds.note) return journalPop(el, ds.ndate, ds.note);
     if (ds.hrow) return ev.ctrlKey || ev.altKey || ev.metaKey ? healthNotePop(el) : null;
     if ('jadd' in ds) return openJournal(el);
@@ -1973,30 +1981,21 @@
   // ---- The archive: what's archived or paused, to bring back (2026-11-02: a button at the bottom of the page; it
   // was in the settings, "clumsy", "clutters space there")
 
-  const archivedItems = (cfg, now) => [...(cfg.tasks || []).map(t => ['tasks', t]), ...(cfg.supplements || []).map(t => ['supplements', t]),
-    ...(cfg.spheres || []).map(t => ['spheres', t]), ...(cfg.goals || []).map(t => ['goals', t])]
-    .filter(([, t]) => { const x = Core.statusOn(t, now); return x && x !== 'active'; });
-  const nArchived = cfg => archivedItems(cfg, Core.today()).length + (cfg.gymHidden || []).length + (cfg.cardsHidden || []).length;
+  // (tasks, supplements and goals left the archive 2026-12-03, his "I don't like the archiving, it's messy": a removed one
+  // is off every screen, its history kept; Claude brings it back on request)
+  const nArchived = cfg => (cfg.gymHidden || []).length + (cfg.cardsHidden || []).length;
   function archiveView() {
-    const now = Core.today(), l = archivedItems(Store.config(), now);
-    const since = t => { const h = t.status || [], last = h[h.length - 1]; return last ? ` <span class="muted small">since ${dm(last[0])}</span>` : ''; };
-    const part = list => {
-      const rows = l.filter(([k]) => k === list);
-      return rows.length ? `<h4>${list}</h4>` + rows.map(([k, t]) => `<div class="arow"><span><i class="cdot" style="background:${colorOf(t)}"></i>` +
-        `${esc(t.name)}${since(t)}</span><button class="btn small" data-r="${k}" data-id="${t.id}">Bring back</button></div>`).join('') : '';
-    };
     const gx = Store.config().gymHidden || [];
     const gyms = gx.length ? '<h4>gym exercises</h4>' + gx.map(n => `<div class="arow"><span>${esc(n)}</span>` +
       `<button class="btn small" data-gshow="${esc(n)}">Bring back</button></div>`).join('') : '';
     const ch = Store.config().cardsHidden || [];
     const cards = ch.length ? '<h4>page cards</h4>' + ch.map(k => `<div class="arow"><span>${esc(CARD_NAMES[k] || k)}</span>` +
       `<button class="btn small" data-cshow="${esc(k)}">Bring back</button></div>`).join('') : '';
-    return sheetHead('archive') + (nArchived(Store.config()) ? part('spheres') + part('goals') + part('tasks') + part('supplements') + gyms + cards : '<p class="muted">Nothing archived.</p>');
+    return sheetHead('archive') + (nArchived(Store.config()) ? gyms + cards : '<p class="muted">Nothing archived.</p>');
   }
   function archiveClick(el) {
     if (el.dataset.gshow) Store.change({ type: 'gymHide', name: el.dataset.gshow, on: false });
     else if (el.dataset.cshow) Store.change({ type: 'cardHide', card: el.dataset.cshow, on: false });
-    else if (el.dataset.r) Store.change({ type: 'status', list: el.dataset.r, id: el.dataset.id, date: Core.today(), status: 'active' });
     else return;
     if (nArchived(Store.config())) renderSheet(); else closeSheet();
   }

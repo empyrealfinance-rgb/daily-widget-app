@@ -111,7 +111,8 @@ var Core = (function () {
   function cell(task, data, date, now, config) {
     now = now || today();
     var st = statusOn(task, date), before = st === null && date <= now;
-    if (st !== 'active' && !before) return 'off';
+    // a tick from a time it was off the screen (removed, then brought back) still shows (2026-12-03)
+    if (st !== 'active' && !before) return isDone(task, data, date) ? 'done' : 'off';
     var w = windowOf(task, date);
     if (!w) return 'none';
     var done = isDone(task, data, date);
@@ -244,7 +245,7 @@ var Core = (function () {
       if (statusOn(s, now) !== 'active') continue;
       for (var j = 0; j < dates.length; j++) {
         var e = suppOf(s, data, dates[j]), d = dates[j], on = statusOn(s, d);
-        var st = on !== 'active' && !(on === null && d <= now) ? 'off' : e && e.taken ? 'done' : d > now ? 'future' : 'open';
+        var st = e && e.taken ? 'done' : on !== 'active' && !(on === null && d <= now) ? 'off' : d > now ? 'future' : 'open';
         cells.push({ date: d, state: st, note: (e && e.note) || '', t: (e && e.t) || '', dose: (e && e.dose) || '' });
       }
       out.push(rowOf(s, cells, { kind: 'supplement', optional: false, hint: s.dose || '', powder: !!s.powder }));
@@ -484,7 +485,13 @@ var Core = (function () {
     var it = k >= 0 ? j.items[k] : null;
     if (op.type === 'todoAdd') { if (!it) j.items.push(op.item); if (op.item.rep) repeatMade(j, op.item); }
     else if (it && op.type === 'todoDone') { if (op.done) it.done = op.done; else delete it.done; }
-    else if (it && op.type === 'todoEdit') { if (op.text) it.text = op.text; if (op.on) it.on = op.on; }
+    else if (it && op.type === 'todoEdit') {
+      if (op.text) it.text = op.text;
+      if (op.on) it.on = op.on;
+      // desc: a few lines under it, seen when it's open (2026-12-03); goal: the goal it's a step of; '' takes them off
+      if (op.desc !== undefined) { if (op.desc) it.desc = op.desc; else delete it.desc; }
+      if (op.goal !== undefined) { if (op.goal) it.goal = op.goal; else delete it.goal; }
+    }
     else if (it && op.type === 'todoDel') j.items.splice(k, 1);
     else if (it && op.type === 'todoAuto') it.auto = op.auto;
     return j;
