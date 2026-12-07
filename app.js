@@ -539,7 +539,9 @@
     } else {
       h += lbl('dose') + `<input class="tkin" data-f="dose" value="${esc(it.dose || '')}" aria-label="Dose" autocomplete="off" enterkeyhint="done">` + lbl('last 3 weeks') + history(it, 'supps');
     }
-    return h + `<div class="tkacts"><span class="tkmeta">${meta}</span><button class="tkrm" data-tkrm="${key}">remove</button></div></div>`;
+    // a monthly one: "stop repeating" (2026-12-07: everything shown must be switchable off by him, here or on the widget)
+    const rule = k === 'd' ? Core.repeatOf(Store.todo(), it) : null, stop = rule && !rule.stop ? `<button class="tkrm" data-tkstop="${esc(rule.id)}">stop repeating</button>` : '';
+    return h + `<div class="tkacts"><span class="tkmeta">${meta}</span>${stop}<button class="tkrm" data-tkrm="${key}">remove</button></div></div>`;
   }
   function newForm() {
     const f = tk.form;
@@ -721,6 +723,7 @@
     if ('tknew' in ds) return startNew(), true;
     if ('tkundo' in ds) return undoRemove(), true;
     if (ds.tkrm) return removeRow(ds.tkrm), true;
+    if (ds.tkstop) { Store.change({ type: 'todoStop', id: ds.tkstop, stop: Core.today() }); render(); return true; }
     if ('tkadd' in ds) return addNew(), true;
     if ('tkcancel' in ds) { tk.form = null; render(); return true; }
     if (ds.k === 'new' && tk.form) {

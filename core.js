@@ -476,10 +476,12 @@ var Core = (function () {
   // HH:MM"; rep = the repeating to-do it came from. On screen it sits on its own day, so an open one slides left as
   // the days pass. All of them stay in the file.
 
-  function isTodoOp(op) { return /^todo(Add|Done|Edit|Del|Auto)$/.test(op.type); }
+  function isTodoOp(op) { return /^todo(Add|Done|Edit|Del|Auto|Stop)$/.test(op.type); }
 
   function applyTodo(j, op) {
     j.items = j.items || [];
+    // a monthly rule stopped (2026-12-07: he can stop one himself, in the app or the widget; the rule is kept)
+    if (op.type === 'todoStop') { for (i = 0; i < (j.repeat || []).length; i++) if (j.repeat[i].id === op.id) j.repeat[i].stop = op.stop; return j; }
     var id = op.item ? op.item.id : op.id, i, k = -1;
     for (i = 0; i < j.items.length; i++) if (j.items[i].id === id) k = i;
     var it = k >= 0 ? j.items[k] : null;
@@ -500,8 +502,8 @@ var Core = (function () {
   // Repeating to-dos (he asked 2026-10-19 and 10-21): todo.json "repeat": [{ id, text, day, last, stop }], a to-do
   // every month on that day (the month's last day when it's shorter). On that day the app or the widget, whichever
   // looks first, adds it as an ordinary to-do, id "<rule>-YYYY-MM", rep = the rule; the rule's last = that month, so
-  // one done or deleted doesn't come back. stop = the day it stopped (kept, not deleted). A new one, another day,
-  // stopping: ask Claude.
+  // one done or deleted doesn't come back. stop = the day it stopped (kept, not deleted): "stop repeating" in the
+  // app's open row or the widget's menu (todoStop, 2026-12-07). A new one, another day: ask Claude.
   function repeatsDue(j, now) {
     var out = [], l = (j && j.repeat) || [], m = now.slice(0, 7), i, r, on;
     for (i = 0; i < l.length; i++) {
