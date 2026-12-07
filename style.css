@@ -543,6 +543,12 @@ textarea.unfold:focus { overflow-y: auto; max-height: 50dvh; padding-top: 9px; p
 .tk .tkh .tdx { height: 32px; }
 .tkbx { position: relative; flex: none; display: flex; width: 38px; justify-content: center; --cell: 14px; }
 .tkbx .sq { width: 18px; height: 18px; }
+/* the week (2026-12-07): seven boxes a row, today's last, under the day letters; today's lines up with a to-do's box */
+.tkbx.wk { width: auto; gap: 4px; padding: 0 10px 0 4px; }
+.tkwk { display: flex; justify-content: flex-end; gap: 4px; padding: 0 10px 2px; color: var(--faint); font-size: 11px; }
+.tkwk span { width: 18px; text-align: center; }
+.tkwk span.now { color: var(--amb); }
+.tk .tkh .tdlate { flex: 0 1 auto; min-width: 0; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 .tkr, .tkd { position: relative; color: var(--faint); padding-right: 6px; font-size: 12px; }
 .tk.open { box-shadow: inset 3px 0 0 var(--c), inset 0 0 0 1px rgba(227, 227, 229, .18); }
 .tkb { padding: 0 10px 10px 13px; }

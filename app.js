@@ -409,23 +409,37 @@
   const activeOf = (list, now) => (list || []).filter(t => Core.statusOn(t, now) === 'active');
   const WDS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
   const goalColor = gid => { const cfg = Store.config(), g = Core.find(cfg.goals, gid), s = g && Core.find(cfg.spheres, g.sphere); return (s && s.color) || ''; };
-  // the next day a tracked task is due (a weekly one on another day), or '' within 8 weeks
-  function nextDue(t, now) { for (let i = 0; i < 56; i++) { const d = Core.addDays(now, i); if (Core.windowOf(t, d)) return d; } return ''; }
+
+  // The boxes' colors: the desk widget's gradient by row, "sunrise" (2026-12-07, his ask: "цвета сделай так же как на
+  // виджете"), tasks then supplements; settings' "a color per task" off: all green
+  const GRAD = [0xF2C46D, 0xEE9F78, 0xE0819A, 0xC783B8, 0x9A86C8];
+  function gradColor(n, total) {
+    const t = total > 1 ? n / (total - 1) * (GRAD.length - 1) : 0, i = Math.min(GRAD.length - 2, Math.floor(t)), k = t - i;
+    let out = 0;
+    for (const sh of [16, 8, 0]) out |= Math.round(((GRAD[i] >> sh) & 255) * (1 - k) + ((GRAD[i + 1] >> sh) & 255) * k) << sh;
+    return '#' + out.toString(16).padStart(6, '0');
+  }
 
   function todoCard(cfg, data, now) {
     const tasks = activeOf(cfg.tasks, now), supps = activeOf(cfg.supplements, now);
-    const due = tasks.filter(t => Core.windowOf(t, now)), notDue = tasks.filter(t => !Core.windowOf(t, now));
+    const due = tasks.filter(t => Core.windowOf(t, now));
+    // every box with its last seven days, today last (2026-12-07, his pick B: a week back from today, whatever day it
+    // is); a task not due today is in the list too, its week to see (until then under "later")
+    const days7 = Core.span(Core.addDays(now, -6), now), cells = {};
+    for (const r of Core.rows(cfg, data, days7, now)) cells['t:' + r.id] = r.cells;
+    for (const r of Core.suppRows(cfg, data, days7, now)) cells['s:' + r.id] = r.cells;
+    const nRows = tasks.length + supps.length, colorAt = i => (prefs.colors ? gradColor(i, nRows) : GREEN);
     const items = todoItems().filter(t => !t.done || tk.fading.has(t.id));
     const byStamp = (a, b) => ((a.on + (a.t || '')) < (b.on + (b.t || '')) ? -1 : 1);
     const nowTodos = items.filter(t => t.on <= now).sort(byStamp), laterTodos = items.filter(t => t.on > now);
     const taken = s => !!(Core.suppOf(s, data, now) || {}).taken;
     const nDue = due.length + supps.length + nowTodos.length;
     const nDone = due.filter(t => Core.isDone(t, data, now)).length + supps.filter(taken).length + nowTodos.filter(t => tk.fading.has(t.id)).length;
-    let html = due.map(t => taskRow(t, cfg, data, now, '')).join('') + supps.map(s => suppRow(s, data, now)).join('') +
+    const letters = '<div class="tkwk">' + days7.map(d => `<span${d === now ? ' class="now"' : ''}>${'SMTWTFS'[Core.weekday(d)]}</span>`).join('') + '</div>';
+    let html = letters + tasks.map((t, i) => taskRow(t, cfg, data, now, cells['t:' + t.id], colorAt(i))).join('') +
+      supps.map((s, i) => suppRow(s, data, now, cells['s:' + s.id], colorAt(tasks.length + i))).join('') +
       nowTodos.map(t => todoRow(t, now)).join('') + removedLine() + (tk.form ? newForm() : '<button class="tdnew tknew" data-tknew>+ new</button>');
-    const later = laterTodos.map(t => [t.on, t.on + (t.t || ''), () => todoRow(t, now)])
-      .concat(notDue.map(t => { const d = nextDue(t, now); return [d, d || '9', () => taskRow(t, cfg, data, now, d)]; }))
-      .sort((a, b) => (a[1] < b[1] ? -1 : 1));
+    const later = laterTodos.map(t => [t.on, t.on + (t.t || ''), () => todoRow(t, now)]).sort((a, b) => (a[1] < b[1] ? -1 : 1));
     if (later.length) {
       html += '<div class="tksub">later</div>';
       let last = null;
@@ -450,18 +464,18 @@
     return tkRow('d:' + t.id, color, t.text, tags, `<button class="tdx" data-ttick="${t.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button>`,
       f ? ' gone' : '', f ? `;--d:${f - Date.now()}ms` : '');
   }
-  function taskRow(t, cfg, data, now, later) {
-    const e = Core.entryOf(t, data, now), h = later ? '' : Core.hint(t, data, now), c = colorOf(t);
-    const tags = (h ? `<span class="tdlate">${esc(h)}</span>` : '') + (t.desc ? '<span class="tkd">≡</span>' : '') + '<span class="tkr">↻</span>';
-    const bx = later ? '<span class="tkbx"></span>' :
-      `<span class="tkbx">${box({ id: t.id }, { date: now, state: Core.cell(t, data, now, now, cfg), note: (e && e.note) || '' }, 'tasks', c)}</span>`;
-    return tkRow('t:' + t.id, c, t.name, tags, bx, !later && Core.isDone(t, data, now) ? ' did' : '');
+  // a tracked task or a supplement: its seven days' boxes (Core.rows / suppRows cells), today's last
+  const weekBoxes = (r, week, list, c) => `<span class="tkbx wk">${(week || []).map(cl => box(r, cl, list, c)).join('')}</span>`;
+  function taskRow(t, cfg, data, now, week, c) {
+    const h = Core.windowOf(t, now) ? Core.hint(t, data, now) : '';
+    const tags = (h ? `<span class="tdlate">${esc(h)}</span>` : '') + (t.desc ? '<span class="tkd">≡</span>' : '');
+    return tkRow('t:' + t.id, c, t.name, tags, weekBoxes({ id: t.id }, week, 'tasks', c), Core.isDone(t, data, now) ? ' did' : '');
   }
-  function suppRow(s, data, now) {
+  function suppRow(s, data, now, week, c) {
     const e = Core.suppOf(s, data, now), on = !!(e && e.taken);
-    const cl = { date: now, state: on ? 'done' : 'todo', note: (e && e.note) || '', dose: (e && e.dose) || '' };
-    return tkRow('s:' + s.id, colorOf(s), s.name, s.dose ? `<span class="tdlate">${esc(s.dose)}</span>` : '',
-      `<span class="tkbx">${box({ id: s.id, powder: s.powder }, cl, 'supps', colorOf(s))}</span>`, on ? ' did' : '');
+    week = (week || []).map(cl => (cl.date === now && cl.state === 'open' ? Object.assign({}, cl, { state: 'todo' }) : cl));   // today's: outlined
+    return tkRow('s:' + s.id, c, s.name, s.dose ? `<span class="tdlate">${esc(s.dose)}</span>` : '',
+      weekBoxes({ id: s.id, powder: s.powder }, week, 'supps', c), on ? ' did' : '');
   }
   const removedLine = () => (tk.removed ? `<div class="tkgone"><span>removed · ${esc(tk.removed.label)}</span><button data-tkundo>undo</button></div>` : '');
   // A to-do for Claude: where its session is (Core.newTodo; the "Auto tasks" chat moves it on)
