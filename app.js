@@ -431,7 +431,7 @@
     const nRows = tasks.length + supps.length, colorAt = i => (prefs.colors ? gradColor(i, nRows) : GREEN);
     const items = todoItems().filter(t => !t.done || tk.fading.has(t.id));
     const byStamp = (a, b) => ((a.on + (a.t || '')) < (b.on + (b.t || '')) ? -1 : 1);
-    const nowTodos = items.filter(t => t.on <= now).sort(byStamp), laterTodos = items.filter(t => t.on > now);
+    const nowTodos = items.filter(t => t.on <= now).sort(byStamp), laterTodos = items.filter(t => t.on > now && t.on <= Core.addDays(now, 30));   // "later": the next 30 days only (his ask 2026-12-09)
     const taken = s => !!(Core.suppOf(s, data, now) || {}).taken;
     const nDue = due.length + supps.length + nowTodos.length;
     const nDone = due.filter(t => Core.isDone(t, data, now)).length + supps.filter(taken).length + nowTodos.filter(t => tk.fading.has(t.id)).length;
