@@ -398,7 +398,7 @@
   const AMB = '#FFB547', BLU = '#2E7BFF', FADE_MS = 2300;
   // open: the row open ('d:<to-do id>', 't:<task id>', 's:<supplement id>'); form: the new one being written; removed:
   // the last one removed, for its undo; fading: ticked to-dos fading out (id -> when)
-  const tk = { open: null, form: null, removed: null, fading: new Map() };
+  const tk = { open: null, form: null, removed: null, fading: new Map(), allSteps: false };
   const late = (d, now) => '‹ ' + (Core.diffDays(d, now) < 7 ? WD[Core.weekday(d)] : `${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`);
   const dayWord = d => {
     const n = Core.diffDays(Core.today(), d);
@@ -431,14 +431,35 @@
     const nRows = tasks.length + supps.length, colorAt = i => (prefs.colors ? gradColor(i, nRows) : GREEN);
     const items = todoItems().filter(t => !t.done || tk.fading.has(t.id));
     const byStamp = (a, b) => ((a.on + (a.t || '')) < (b.on + (b.t || '')) ? -1 : 1);
-    const nowTodos = items.filter(t => t.on <= now).sort(byStamp), laterTodos = items.filter(t => t.on > now && t.on <= Core.addDays(now, 30));   // "later": the next 30 days only (his ask 2026-12-09)
+    // three blocks (his ask 2026-12-21): the to-dos for today (overdue ones too), the dailies, and the next step
+    // toward a goal - one per goal, two at most on screen ("just 1 task that I should be focusing on"), the rest
+    // behind "more steps"; a goal's practices stay with the dailies
+    const plain = items.filter(t => !t.goal), steps = items.filter(t => t.goal);
+    const nowTodos = plain.filter(t => t.on <= now).sort(byStamp), laterTodos = plain.filter(t => t.on > now && t.on <= Core.addDays(now, 30));   // "later": the next 30 days only (his ask 2026-12-09)
+    const goalOrder = Core.goalView(cfg, Store.todo(), data, now).map(v => v.goal.id);
+    const byGoal = new Map();
+    for (const t of steps.slice().sort(byStamp)) { if (!byGoal.has(t.goal)) byGoal.set(t.goal, []); byGoal.get(t.goal).push(t); }
+    const gids = [...byGoal.keys()].sort((a, b) => ((goalOrder.indexOf(a) + 1 || 99) - (goalOrder.indexOf(b) + 1 || 99)));
+    const shownSteps = [], moreSteps = [];
+    for (const gid of gids) {
+      const list = byGoal.get(gid), at = list.findIndex(t => !tk.fading.has(t.id));
+      const head = at < 0 ? list : list.slice(0, at + 1);        // a step just ticked stays while it fades, the next one under it
+      (shownSteps.length < 2 ? shownSteps : moreSteps).push(...head);
+      moreSteps.push(...list.slice(head.length));
+    }
     const taken = s => !!(Core.suppOf(s, data, now) || {}).taken;
     const nDue = due.length + supps.length + nowTodos.length;
     const nDone = due.filter(t => Core.isDone(t, data, now)).length + supps.filter(taken).length + nowTodos.filter(t => tk.fading.has(t.id)).length;
     const letters = '<div class="tkwk">' + days7.map(d => `<span${d === now ? ' class="now"' : ''}>${'SMTWTFS'[Core.weekday(d)]}</span>`).join('') + '</div>';
-    let html = letters + tasks.map((t, i) => taskRow(t, cfg, data, now, cells['t:' + t.id], colorAt(i))).join('') +
-      supps.map((s, i) => suppRow(s, data, now, cells['s:' + s.id], colorAt(tasks.length + i))).join('') +
-      nowTodos.map(t => todoRow(t, now)).join('') + removedLine() + (tk.form ? newForm() : '<button class="tdnew tknew" data-tknew>+ new</button>');
+    let html = '<div class="tksub tk1">to-do</div>' + nowTodos.map(t => todoRow(t, now)).join('') + removedLine() +
+      (tk.form ? newForm() : '<button class="tdnew tknew" data-tknew>+ new</button>') +
+      '<div class="tksub">daily</div>' + letters + tasks.map((t, i) => taskRow(t, cfg, data, now, cells['t:' + t.id], colorAt(i))).join('') +
+      supps.map((s, i) => suppRow(s, data, now, cells['s:' + s.id], colorAt(tasks.length + i))).join('');
+    if (shownSteps.length) {
+      html += '<div class="tksub">next step</div>' + shownSteps.map(t => todoRow(t, now)).join('');
+      if (moreSteps.length) html += tk.allSteps ? moreSteps.map(t => todoRow(t, now)).join('') + '<button class="tdnew tknew" data-tkmore>fewer steps</button>'
+        : `<button class="tdnew tknew" data-tkmore>${moreSteps.length} more step${moreSteps.length === 1 ? '' : 's'}</button>`;
+    }
     const later = laterTodos.map(t => [t.on, t.on + (t.t || ''), () => todoRow(t, now)]).sort((a, b) => (a[1] < b[1] ? -1 : 1));
     if (later.length) {
       html += '<div class="tksub">later</div>';
@@ -723,6 +744,7 @@
     if ('tknew' in ds) return startNew(), true;
     if ('tkundo' in ds) return undoRemove(), true;
     if (ds.tkrm) return removeRow(ds.tkrm), true;
+    if (ds.tkmore !== undefined) { tk.allSteps = !tk.allSteps; render(); return true; }
     if (ds.tkstop) { Store.change({ type: 'todoStop', id: ds.tkstop, stop: Core.today() }); render(); return true; }
     if ('tkadd' in ds) return addNew(), true;
     if ('tkcancel' in ds) { tk.form = null; render(); return true; }
