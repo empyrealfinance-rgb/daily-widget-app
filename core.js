@@ -495,7 +495,6 @@ var Core = (function () {
       if (op.goal !== undefined) { if (op.goal) it.goal = op.goal; else delete it.goal; }
     }
     else if (it && op.type === 'todoDel') j.items.splice(k, 1);
-    else if (it && op.type === 'todoAuto') it.auto = op.auto;
     return j;
   }
 
@@ -532,12 +531,8 @@ var Core = (function () {
   var HOME_STEPS = 1000;
   function stepsOf(day) { return day && day.steps && day.steps.n > 0 ? day.steps.n + HOME_STEPS : null; }
 
-  // auto: a to-do for Claude (2026-12-02, "+ for Claude"): item.auto = { s: 'new' }; the "Auto tasks" chat
-  // (D:\code\auto-todo) works on it in its own session and moves s on: 'working', 'ready' (drafts ready),
-  // 'ask' (needs him); run = its folder there. Only that chat changes it (todoAuto).
-  function newTodo(text, date, auto) {
+  function newTodo(text, date) {
     var now = new Date(), op = { type: 'todoAdd', item: { id: newId(), text: text, on: date || ymd(now), t: hhmm(now) } };
-    if (auto) op.item.auto = { s: 'new' };
     return op;
   }
 

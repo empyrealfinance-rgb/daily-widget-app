@@ -481,7 +481,7 @@
   }
   function todoRow(t, now) {
     const f = tk.fading.get(t.id), color = (t.goal && goalColor(t.goal)) || (t.on <= now ? AMB : BLU);
-    const tags = autoChip(t) + (!t.done && t.on < now ? `<span class="tdlate">${late(t.on, now)}</span>` : '') + (t.desc ? '<span class="tkd">≡</span>' : '');
+    const tags = (!t.done && t.on < now ? `<span class="tdlate">${late(t.on, now)}</span>` : '') + (t.desc ? '<span class="tkd">≡</span>' : '');
     return tkRow('d:' + t.id, color, t.text, tags, `<button class="tdx" data-ttick="${t.id}" aria-label="${f ? 'Not done' : 'Done'}">${f ? '✓' : ''}</button>`,
       f ? ' gone' : '', f ? `;--d:${f - Date.now()}ms` : '');
   }
@@ -499,11 +499,6 @@
       weekBoxes({ id: s.id, powder: s.powder }, week, 'supps', c), on ? ' did' : '');
   }
   const removedLine = () => (tk.removed ? `<div class="tkgone"><span>removed · ${esc(tk.removed.label)}</span><button data-tkundo>undo</button></div>` : '');
-  // A to-do for Claude: where its session is (Core.newTodo; the "Auto tasks" chat moves it on)
-  const AUTO_SAYS = { new: 'queued', working: 'working', ready: 'drafts ready', ask: 'needs you' };
-  function autoChip(t) {
-    return t.auto && !t.done ? `<span class="tdauto s-${esc(t.auto.s)}">${AUTO_SAYS[t.auto.s] || esc(t.auto.s)}</span>` : '';
-  }
 
   // ---- The open row and the new one: the same fields
   const lbl = s => `<div class="tkl">${s}</div>`;
@@ -550,8 +545,7 @@
     if (k === 'd') {
       const r = Core.repeatOf(Store.todo(), it);
       h += lbl('how often') + kindChips(key, 'once') + lbl('day') + dayChipsTk(key, it.on) + goalChips(key, it.goal || '');
-      meta = [it.auto ? 'for Claude: ' + (AUTO_SAYS[it.auto.s] || esc(it.auto.s)) + (it.auto.run ? ' · ' + esc(it.auto.run) : '') : '',
-        r ? 'every month, the ' + nth(r.day) : '', it.t ? 'written ' + dayWord(it.on > Core.today() ? Core.today() : it.on).replace('today', '') + ' ' + it.t : ''].filter(Boolean).join(' · ');
+      meta = [r ? 'every month, the ' + nth(r.day) : '', it.t ? 'written ' + dayWord(it.on > Core.today() ? Core.today() : it.on).replace('today', '') + ' ' + it.t : ''].filter(Boolean).join(' · ');
     } else if (k === 't') {
       const pk = plainKind(it);
       h += lbl('how often') + (pk ? kindChips(key, pk) : `<div class="tkinfo">${esc(kindWords(it))}</div>`);
@@ -566,12 +560,12 @@
   }
   function newForm() {
     const f = tk.form;
-    return `<div class="tdbar tk open tkform" style="--c:${f.auto ? '#9678FF' : AMB}"><div class="tkb">${lbl('new')}` +
+    return `<div class="tdbar tk open tkform" style="--c:${AMB}"><div class="tkb">${lbl('new')}` +
       `<input class="tkin tkfn" value="${esc(f.name)}" aria-label="Name" autocomplete="off" enterkeyhint="done">` + lbl('how often') + kindChips('new', f.kind) +
       (f.kind === 'once' ? lbl('day') + dayChipsTk('new', f.on) : f.kind === 'weekly' ? lbl('day') + wdChips('new', f.day) : '') +
       (f.showDesc ? lbl('description') + `<textarea class="tkta tkfd" rows="1" aria-label="Description">${esc(f.desc)}</textarea>` : '') +
       `<div class="tkacts"><span class="chips tkopts">${f.showDesc ? '' : '<button class="chip" data-k="new" data-tkdesc>+ description</button>'}` +
-      (f.kind === 'once' ? chip(f.auto, 'data-k="new" data-tkauto', 'for Claude') : '') + '</span>' +
+      '</span>' +
       '<button class="tkrm" data-tkcancel>cancel</button><button class="btn small primary" data-tkadd>add</button></div></div></div>';
   }
 
@@ -593,7 +587,7 @@
   function startNew(on) {
     commitOpen();
     tk.open = null;
-    tk.form = { name: '', kind: 'once', on: on || Core.today(), day: WDS[(Core.weekday(Core.today()) + 6) % 7], desc: '', showDesc: false, auto: false, goal: '' };
+    tk.form = { name: '', kind: 'once', on: on || Core.today(), day: WDS[(Core.weekday(Core.today()) + 6) % 7], desc: '', showDesc: false, goal: '' };
     render();
     const n = main.querySelector('.tkfn');
     if (n) { n.focus(); n.scrollIntoView({ block: 'nearest' }); }
@@ -606,7 +600,7 @@
     if (name) {
       const desc = f.desc.trim(), cfg = Store.config();
       quiet = true;
-      if (f.kind === 'once') { const op = Core.newTodo(name, f.on, f.auto); if (desc) op.item.desc = desc; Store.change(op); }
+      if (f.kind === 'once') { const op = Core.newTodo(name, f.on); if (desc) op.item.desc = desc; Store.change(op); }
       else Store.change(Core.newItem(cfg, 'tasks', name, Object.assign({ kind: f.kind }, f.kind === 'weekly' ? { day: f.day } : {}, desc ? { desc } : {})));
       quiet = false;
     }
@@ -751,10 +745,9 @@
     if (ds.k === 'new' && tk.form) {
       readForm();
       const f = tk.form;
-      if (ds.tkk) { f.kind = ds.tkk; if (f.kind !== 'once') f.auto = false; }
+      if (ds.tkk) f.kind = ds.tkk;
       else if (ds.tkday) f.on = ds.tkday;
       else if (ds.tkwd) f.day = ds.tkwd;
-      else if ('tkauto' in ds) f.auto = !f.auto;
       else if ('tkdesc' in ds) { f.showDesc = true; renderForm(true); return true; }
       renderForm();
       return true;
